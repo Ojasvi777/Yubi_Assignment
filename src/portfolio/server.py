@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, List
 
@@ -67,7 +68,14 @@ def create_app(
 
     @app.get("/api/summary")
     def get_summary() -> dict[str, Any]:
-        return _read_json(res_path / "summary.json", "summary.json")
+        summary_file = res_path / "summary.json"
+        data = _read_json(summary_file, "summary.json")
+        if "generated_at" not in data:
+            mtime = summary_file.stat().st_mtime
+            data["generated_at"] = datetime.fromtimestamp(mtime, tz=timezone.utc).strftime(
+                "%Y-%m-%d %H:%M UTC"
+            )
+        return data
 
     @app.get("/api/equity")
     def get_equity() -> list[dict[str, Any]]:

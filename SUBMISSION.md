@@ -1,10 +1,10 @@
 # Submission Header
 
 - **Problem Number & Title**: Problem 5 - Autonomous Portfolio Management System
-- **Candidate Name**: [Full Name]
-- **Institution & Roll Identifier**: [College Name | Roll Number]
+- **Candidate Name**: Ojasvi
+- **Institution & Roll Identifier**: VIT Vellore ; 23BBS0012
 - **GitHub Repository Link**: https://github.com/Ojasvi777/Yubi_Assignment
-- **Target Commit Hash**: [Commit SHA after final push — currently based on 0a1921db993b19674f4c806eaaca4d80240c0d20]
+- **Target Commit Hash**: 390b0671a315557f71ed399342da3f67ab853729 (update after final push if submitting an external form)
 
 ## 1. Problem Definition
 
@@ -33,11 +33,11 @@ Verity enforces a strict separation between **proposal** and **disposition**:
 
 Verity ships a React 18 + TypeScript + Vite dashboard (`frontend/`) served by FastAPI (`src/portfolio/server.py`) on port `8000`, plus standalone offline reports (`results/report.html` with embedded SVG chart and `results/report.md`):
 
-- **Overview**: Hard-limit breaches (`0`), unsuitable trades executed (`0`), total AUM & return vs. buy-and-hold, Sharpe ratio, max drawdown, annualized turnover (ex-onboarding) & onboarding deployment, chaos-proposer block counts, audit chain badge, and top rejection reasons.
-- **Clients**: Filterable/sortable 50-client table with per-client drill-down tabs (`Overview`, `Allocation`, `Holdings`, `Trades`, `Profile Events`).
-- **Compliance**: Paginated gate decision feed filterable by `client_id`, `proposer` (`strategist`, `onboarding`, `risk_remediation`, `chaos`), `reason_code`, `status` (`APPROVE`/`REJECT`), and day range, paired with a rejection-reason donut breakdown.
+- **Overview**: Displays `Run <head_hash[:8]>` and `Results loaded · <generated_at>`, hard-limit breaches (`0`), unsuitable trades executed (`0`), total AUM & return vs. buy-and-hold on a crash-window-shaded (`Day 210–245`) equity curve, Sharpe ratio, max drawdown, annualized turnover (ex-onboarding) & onboarding deployment, organic rejections summary, chaos-proposer block counts, and an Audit Chain card with one-click head-hash **Copy**.
+- **Clients**: Filterable/sortable 50-client table with per-client drill-down tabs (`Overview` with crash-shaded equity curve, `Allocation`, `Holdings`, `Trades` with `proposer` badges, `Profile Events`).
+- **Compliance**: Paginated gate decision feed filterable by `client_id`, `proposer` (`strategist`, `onboarding`, `risk_remediation`, `chaos`), `reason_code`, `status` (`APPROVE`/`REJECT`), and day range, with one-click **Export CSV**, split **Organic Rejections (`proposer != "chaos"`)** reason-code bars, an **Injected Adversarial Stress** card (`820 / 820 adversarial orders blocked`), and a **Tamper-Evident Audit Log** link.
 - **Stress Lab**: Crash window telemetry (`Day 210–245`), drawdown protection vs. buy-and-hold, gate latency percentiles (`p50`/`p95`/`p99`), remediation count, and adversarial chaos blocking stats.
-- **Audit & Config**: Paginated SHA-256 `audit.jsonl` inspector with live `/api/audit/verify` verification (chain integrity + independent replay check) and live `limits.yaml` policy viewer.
+- **Audit & Config**: Paginated SHA-256 `audit.jsonl` inspector with live `/api/audit/verify` verification (chain integrity + independent replay check), head-hash **Copy**, and live `limits.yaml` policy viewer.
 
 ## 4. System Architecture & Technical Approach
 

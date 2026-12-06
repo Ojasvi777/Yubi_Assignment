@@ -31,7 +31,7 @@ def _compute_entry_hash(
 
 
 class AuditLog:
-    """Immutable append-only audit chain."""
+    """Tamper-evident append-only audit chain."""
 
     def __init__(self) -> None:
         self._entries: List[AuditEntry] = []

@@ -7,6 +7,7 @@ export interface GateLatencyMetrics {
 
 export interface SummaryReport {
   status: string;
+  generated_at?: string;
   seed: number;
   clients: number;
   days: number;

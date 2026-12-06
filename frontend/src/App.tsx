@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AllocationChart, ClientEquityChart, DonutChart, EquityCurveChart } from "./charts";
+import { AllocationChart, ClientEquityChart, EquityCurveChart } from "./charts";
 import type {
   AuditEntry,
   ClientDetailPayload,
@@ -62,6 +62,11 @@ export default function App() {
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditPage, setAuditPage] = useState(1);
+  const [copiedHash, setCopiedHash] = useState(false);
+  const [exportingCsv, setExportingCsv] = useState(false);
+  const [organicRejections, setOrganicRejections] = useState<
+    { label: string; value: number; color: string }[]
+  >([]);
   const [auditVerifyResult, setAuditVerifyResult] = useState<{
     valid: boolean;
     error?: string | null;
@@ -72,14 +77,26 @@ export default function App() {
     unsuitable_trades?: number;
   } | null>(null);
 
+  const copyAuditHash = useCallback(async (hash: string) => {
+    if (!hash) return;
+    try {
+      await navigator.clipboard.writeText(hash);
+      setCopiedHash(true);
+      window.setTimeout(() => setCopiedHash(false), 1800);
+    } catch {
+      // Ignore clipboard failures in restricted browser contexts
+    }
+  }, []);
+
   const loadCoreData = useCallback(async () => {
     try {
       setLoadError(null);
-      const [sumRes, eqRes, cliRes, cfgRes] = await Promise.all([
+      const [sumRes, eqRes, cliRes, cfgRes, rejFirstRes] = await Promise.all([
         fetch("/api/summary"),
         fetch("/api/equity"),
         fetch("/api/clients"),
         fetch("/api/config"),
+        fetch("/api/decisions?status=REJECT&page=1&page_size=200"),
       ]);
       if (!sumRes.ok) throw new Error(`Failed loading summary (${sumRes.status})`);
       setSummary((await sumRes.json()) as SummaryReport);
@@ -89,6 +106,39 @@ export default function App() {
         setClients(cp.clients);
       }
       if (cfgRes.ok) setConfigData((await cfgRes.json()) as SystemConfigPayload);
+      if (rejFirstRes.ok) {
+        const firstPage = (await rejFirstRes.json()) as {
+          total: number;
+          items: DecisionRecord[];
+        };
+        const allRejected = [...firstPage.items];
+        const totalPages = Math.ceil(firstPage.total / 200);
+        if (totalPages > 1) {
+          const rest = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              fetch(`/api/decisions?status=REJECT&page=${i + 2}&page_size=200`).then((r) =>
+                r.ok ? (r.json() as Promise<{ items: DecisionRecord[] }>) : { items: [] }
+              )
+            )
+          );
+          for (const page of rest) allRejected.push(...page.items);
+        }
+        const counts: Record<string, number> = {};
+        for (const d of allRejected) {
+          if (d.proposer !== "chaos") {
+            counts[d.reason_code] = (counts[d.reason_code] ?? 0) + 1;
+          }
+        }
+        setOrganicRejections(
+          Object.entries(counts)
+            .sort((a, b) => b[1] - a[1])
+            .map(([label, value], idx) => ({
+              label,
+              value,
+              color: REASON_COLORS[idx % REASON_COLORS.length],
+            }))
+        );
+      }
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load data");
     }
@@ -171,16 +221,96 @@ export default function App() {
     [clients]
   );
 
-  const rejectionEntries = useMemo(() => {
-    if (!summary) return [];
-    return Object.entries(summary.rejections_by_reason)
-      .sort((a, b) => b[1] - a[1])
-      .map(([label, value], idx) => ({
-        label,
-        value,
-        color: REASON_COLORS[idx % REASON_COLORS.length],
-      }));
-  }, [summary]);
+  const exportDecisionsCsv = useCallback(async () => {
+    setExportingCsv(true);
+    try {
+      const buildParams = (page: number) => {
+        const params = new URLSearchParams({ page: String(page), page_size: "200" });
+        if (decClient) params.set("client_id", decClient);
+        if (decReason) params.set("reason_code", decReason);
+        if (decOutcome) params.set("status", decOutcome);
+        if (decProposer) params.set("proposer", decProposer);
+        if (decDayMin) params.set("day_min", decDayMin);
+        if (decDayMax) params.set("day_max", decDayMax);
+        return params.toString();
+      };
+      const firstRes = await fetch(`/api/decisions?${buildParams(1)}`);
+      if (!firstRes.ok) return;
+      const firstData = (await firstRes.json()) as { total: number; items: DecisionRecord[] };
+      const rows = [...firstData.items];
+      const totalPages = Math.ceil(firstData.total / 200);
+      for (let p = 2; p <= totalPages; p += 1) {
+        const r = await fetch(`/api/decisions?${buildParams(p)}`);
+        if (r.ok) {
+          const d = (await r.json()) as { items: DecisionRecord[] };
+          rows.push(...d.items);
+        }
+      }
+      const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+      const header = [
+        "day",
+        "order_id",
+        "client_id",
+        "proposed_by",
+        "proposer",
+        "ticker",
+        "side",
+        "qty",
+        "status",
+        "reason_code",
+        "price_dollars",
+        "latency_us",
+        "detail",
+      ].join(",");
+      const csvLines = [
+        header,
+        ...rows.map((d) =>
+          [
+            d.day,
+            d.order_id,
+            d.client_id,
+            d.proposed_by,
+            d.proposer,
+            d.ticker,
+            d.side,
+            d.qty,
+            d.status,
+            d.reason_code,
+            (d.price_cents / 100).toFixed(2),
+            (d.latency_ns / 1000).toFixed(2),
+            d.detail,
+          ]
+            .map(esc)
+            .join(",")
+        ),
+      ];
+      const blob = new Blob([csvLines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "verity-decisions.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingCsv(false);
+    }
+  }, [decClient, decReason, decOutcome, decProposer, decDayMin, decDayMax]);
+
+  const crashWindow = useMemo(
+    () =>
+      configData
+        ? {
+            startDay: configData.market.crash_start_day,
+            endDay: configData.market.crash_start_day + configData.market.crash_duration_days,
+          }
+        : undefined,
+    [configData]
+  );
+
+  const organicRejectionTotal = useMemo(
+    () => organicRejections.reduce((sum, r) => sum + r.value, 0),
+    [organicRejections]
+  );
 
   const unsuitableCount = summary?.rejections_by_reason["UNSUITABLE_RISK"] ?? 0;
 
@@ -243,9 +373,11 @@ export default function App() {
             </p>
           </div>
           <div className="status-bar">
-            <span className="pill">Run #{summary?.seed ?? "--"}</span>
+            <span className="pill" title={summary ? `Seed #${summary.seed}` : undefined}>
+              Run {summary ? summary.audit_head_hash.slice(0, 8) : "--"}
+            </span>
             <span className="pill">
-              <span className="dot-live" /> Live
+              Results loaded{summary?.generated_at ? ` · ${summary.generated_at}` : ""}
             </span>
             <button className="btn-ghost" onClick={() => void loadCoreData()}>
               Refresh
@@ -314,9 +446,18 @@ export default function App() {
                   <span className="kpi-sub">
                     <strong style={{ color: "#184e42" }}>&mdash; Strategy</strong> &nbsp; &middot; &nbsp;
                     <span style={{ color: "#6b7280" }}>-- Buy &amp; Hold</span>
+                    {crashWindow && (
+                      <>
+                        {" "}
+                        &nbsp; &middot; &nbsp;
+                        <span style={{ color: "#b42318" }}>
+                          &#9632; Crash (Days {crashWindow.startDay}&ndash;{crashWindow.endDay})
+                        </span>
+                      </>
+                    )}
                   </span>
                 </div>
-                <EquityCurveChart data={equity} />
+                <EquityCurveChart data={equity} crashWindow={crashWindow} />
               </div>
 
               <div className="card" style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
@@ -347,9 +488,14 @@ export default function App() {
                   </span>
                   <span className="kpi-sub">{summary.audit_entry_count.toLocaleString()} entries</span>
                 </div>
-                <p className="mono" style={{ margin: "10px 0 6px", color: "#4b5563" }}>
-                  Head: {summary.audit_head_hash.slice(0, 18)}...
-                </p>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, margin: "10px 0 6px" }}>
+                  <p className="mono" style={{ margin: 0, color: "#4b5563" }}>
+                    Head: {summary.audit_head_hash.slice(0, 18)}...
+                  </p>
+                  <button className="btn-ghost" style={{ padding: "3px 8px", fontSize: 11.5 }} onClick={() => void copyAuditHash(summary.audit_head_hash)}>
+                    {copiedHash ? "Copied" : "Copy"}
+                  </button>
+                </div>
                 <button className="btn-link" onClick={() => setNav("audit")}>
                   View Details &rarr;
                 </button>
@@ -367,14 +513,17 @@ export default function App() {
               </div>
 
               <div className="card">
-                <h3 className="card-title">Rejections by Reason (Top 3)</h3>
-                {rejectionEntries.slice(0, 3).map((r) => (
-                  <div key={r.label} style={{ display: "flex", justifyContent: "space-between", padding: "5px 0", fontSize: 13 }}>
+                <h3 className="card-title">Organic Rejections (ex-Chaos)</h3>
+                {organicRejections.slice(0, 3).map((r) => (
+                  <div key={r.label} style={{ display: "flex", justifyContent: "space-between", padding: "4px 0", fontSize: 13 }}>
                     <span>{r.label}</span>
                     <strong>{r.value}</strong>
                   </div>
                 ))}
-                {rejectionEntries.length === 0 && <p className="kpi-sub">Zero rejections.</p>}
+                {organicRejections.length === 0 && <p className="kpi-sub">Zero organic rejections.</p>}
+                <div className="kpi-sub" style={{ marginTop: 8 }}>
+                  Adversarial chaos blocked: <strong>{summary.chaos_blocked ?? 0} / {summary.chaos_injected ?? 0}</strong>
+                </div>
               </div>
             </div>
           </>
@@ -584,7 +733,7 @@ export default function App() {
                 <div className="grid-2">
                   <div className="card">
                     <h3 className="card-title">Equity Curve (Portfolio vs Baseline)</h3>
-                    <ClientEquityChart history={clientDetail.detail.history} />
+                    <ClientEquityChart history={clientDetail.detail.history} crashWindow={crashWindow} />
                   </div>
                   <div className="card">
                     <h3 className="card-title">Allocation Over Time</h3>
@@ -779,6 +928,9 @@ export default function App() {
                   }}
                 />
                 <button className="btn-primary" onClick={() => void loadDecisions()}>Apply Filters</button>
+                <button className="btn-ghost" disabled={exportingCsv} onClick={() => void exportDecisionsCsv()}>
+                  {exportingCsv ? "Exporting..." : "Export CSV"}
+                </button>
               </div>
             </div>
 
@@ -833,27 +985,49 @@ export default function App() {
             </div>
 
             <div className="grid-2">
-              <div className="card" style={{ display: "flex", alignItems: "center", gap: 22 }}>
-                <DonutChart slices={rejectionEntries} />
-                <div style={{ flex: 1 }}>
-                  <h3 className="card-title">Rejections by Reason</h3>
-                  {rejectionEntries.map((r) => (
-                    <div key={r.label} style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, padding: "2px 0" }}>
-                      <span>
-                        <span style={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", background: r.color, marginRight: 6 }} />
-                        {r.label}
-                      </span>
-                      <strong>{r.value}</strong>
-                    </div>
-                  ))}
-                </div>
-              </div>
               <div className="card">
-                <h3 className="card-title">Immutable Audit Log</h3>
-                <p className="kpi-sub" style={{ marginBottom: 12 }}>
-                  All proposals, gate decisions, and executions are written to an append-only SHA-256 hash chain.
-                </p>
-                <button className="btn-link" onClick={() => setNav("audit")}>Verify Audit Chain &rarr;</button>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 10 }}>
+                  <h3 className="card-title" style={{ margin: 0 }}>Organic Rejections (proposer &ne; chaos)</h3>
+                  <span className="kpi-sub">{organicRejectionTotal.toLocaleString()} total</span>
+                </div>
+                {organicRejections.length === 0 ? (
+                  <p className="kpi-sub">Zero organic rejections recorded.</p>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    {organicRejections.map((r) => {
+                      const pct = organicRejectionTotal > 0 ? (r.value / organicRejectionTotal) * 100 : 0;
+                      return (
+                        <div key={r.label}>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, marginBottom: 4 }}>
+                            <span>{r.label}</span>
+                            <strong>{r.value} ({pct.toFixed(0)}%)</strong>
+                          </div>
+                          <div style={{ height: 8, background: "#eceae4", borderRadius: 999, overflow: "hidden" }}>
+                            <div style={{ width: `${Math.max(3, pct)}%`, height: "100%", background: r.color, borderRadius: 999 }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+                <div className="card">
+                  <h3 className="card-title">Injected Adversarial Stress (Chaos)</h3>
+                  <div className="kpi-value" style={{ color: "#157347" }}>
+                    {summary?.chaos_blocked ?? 0} / {summary?.chaos_injected ?? 0} adversarial orders blocked
+                  </div>
+                  <p className="kpi-sub" style={{ margin: "6px 0 0" }}>
+                    All injected malformed, restricted, unsuitable, and cap-breaching proposals were stopped at the gate ({summary?.chaos_executed ?? 0} executed).
+                  </p>
+                </div>
+                <div className="card">
+                  <h3 className="card-title">Tamper-Evident Audit Log</h3>
+                  <p className="kpi-sub" style={{ marginBottom: 12 }}>
+                    All proposals, gate decisions, and executions are written to an append-only SHA-256 hash chain.
+                  </p>
+                  <button className="btn-link" onClick={() => setNav("audit")}>Verify Audit Chain &rarr;</button>
+                </div>
               </div>
             </div>
           </>
@@ -900,11 +1074,14 @@ export default function App() {
               <div>
                 <h3 className="card-title" style={{ marginBottom: 4 }}>SHA-256 Chain Integrity</h3>
                 {auditVerifyResult && (
-                  <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <span className={`badge ${auditVerifyResult.valid && auditVerifyResult.independent_valid !== false ? "badge-green" : "badge-red"}`}>
                       {auditVerifyResult.valid && auditVerifyResult.independent_valid !== false ? "CHAIN & REPLAY VALID" : "TAMPER OR BREACH DETECTED"}
-                    </span>{" "}
+                    </span>
                     <span className="mono">{auditVerifyResult.head_hash}</span>
+                    <button className="btn-ghost" style={{ padding: "3px 8px", fontSize: 11.5 }} onClick={() => void copyAuditHash(auditVerifyResult.head_hash)}>
+                      {copiedHash ? "Copied" : "Copy"}
+                    </button>
                   </div>
                 )}
               </div>

@@ -204,7 +204,9 @@ def test_verity_api_endpoints(tmp_path: Path) -> None:
         root_resp = client.get("/")
         assert root_resp.status_code == 200
         assert "Verity" in root_resp.text
-    assert client.get("/api/summary").json()["hard_limit_breaches"] == 0
+    summary_payload = client.get("/api/summary").json()
+    assert summary_payload["hard_limit_breaches"] == 0
+    assert isinstance(summary_payload.get("generated_at"), str) and summary_payload["generated_at"]
     assert len(client.get("/api/equity").json()) == 30
     assert len(client.get("/api/clients").json()["clients"]) == 10
     assert client.get("/api/clients/C001").status_code == 200
