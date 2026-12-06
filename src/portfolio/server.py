@@ -1,22 +1,42 @@
-"""FastAPI server serving simulation results and the built React dashboard."""
+"""FastAPI server serving Verity dashboard static files and simulation results API."""
 
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, List
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+
+from portfolio.audit import AuditLog
+
+
+def _read_json(path: Path, label: str) -> Any:
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"{label} not found")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _read_jsonl(path: Path, label: str) -> List[dict[str, Any]]:
+    if not path.exists():
+        raise HTTPException(status_code=404, detail=f"{label} not found")
+    rows: List[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8") as fh:
+        for line in fh:
+            s = line.strip()
+            if s:
+                rows.append(json.loads(s))
+    return rows
 
 
 def create_app(
     results_dir: Path | str = Path("results"),
     static_dir: Path | str | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Autonomous Portfolio Management Dashboard", version="0.1.0")
+    app = FastAPI(title="Verity — Autonomous Portfolio Management", version="1.0.0")
     res_path = Path(results_dir)
 
     resolved_static: Path | None = None
@@ -38,16 +58,118 @@ def create_app(
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
+            "app": "Verity",
             "results_dir": str(res_path),
             "static_mounted": resolved_static is not None and resolved_static.exists(),
         }
 
     @app.get("/api/summary")
     def get_summary() -> dict[str, Any]:
-        summary_file = res_path / "summary.json"
-        if not summary_file.exists():
-            raise HTTPException(status_code=404, detail="summary.json not found")
-        return json.loads(summary_file.read_text(encoding="utf-8"))
+        return _read_json(res_path / "summary.json", "summary.json")
+
+    @app.get("/api/equity")
+    def get_equity() -> list[dict[str, Any]]:
+        return _read_json(res_path / "equity.json", "equity.json")
+
+    @app.get("/api/clients")
+    def get_clients() -> dict[str, Any]:
+        return _read_json(res_path / "clients.json", "clients.json")
+
+    @app.get("/api/clients/{client_id}")
+    def get_client_detail(client_id: str) -> dict[str, Any]:
+        payload = _read_json(res_path / "clients.json", "clients.json")
+        client = next((c for c in payload.get("clients", []) if c["client_id"] == client_id), None)
+        if client is None:
+            raise HTTPException(status_code=404, detail=f"Client {client_id} not found")
+        detail = payload.get("details", {}).get(client_id, {})
+        decisions_path = res_path / "decisions.jsonl"
+        client_decisions: List[dict[str, Any]] = []
+        if decisions_path.exists():
+            for row in _read_jsonl(decisions_path, "decisions.jsonl"):
+                if row.get("client_id") == client_id:
+                    client_decisions.append(row)
+        return {
+            "client": client,
+            "detail": detail,
+            "decisions": client_decisions,
+        }
+
+    @app.get("/api/decisions")
+    def get_decisions(
+        client_id: str | None = None,
+        reason_code: str | None = None,
+        status: str | None = None,
+        day_min: int | None = None,
+        day_max: int | None = None,
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=25, ge=1, le=200),
+    ) -> dict[str, Any]:
+        rows = _read_jsonl(res_path / "decisions.jsonl", "decisions.jsonl")
+        filtered = []
+        for r in rows:
+            if client_id and r.get("client_id") != client_id:
+                continue
+            if reason_code and r.get("reason_code") != reason_code:
+                continue
+            if status and r.get("status") != status:
+                continue
+            if day_min is not None and r.get("day", 0) < day_min:
+                continue
+            if day_max is not None and r.get("day", 0) > day_max:
+                continue
+            filtered.append(r)
+
+        approved = sum(1 for r in filtered if r.get("status") == "APPROVE")
+        rejected = len(filtered) - approved
+        start = (page - 1) * page_size
+        end = start + page_size
+        return {
+            "total": len(filtered),
+            "approved": approved,
+            "rejected": rejected,
+            "page": page,
+            "page_size": page_size,
+            "items": filtered[start:end],
+        }
+
+    @app.get("/api/audit")
+    def get_audit(
+        page: int = Query(default=1, ge=1),
+        page_size: int = Query(default=25, ge=1, le=200),
+    ) -> dict[str, Any]:
+        rows = _read_jsonl(res_path / "audit.jsonl", "audit.jsonl")
+        start = (page - 1) * page_size
+        end = start + page_size
+        return {
+            "total": len(rows),
+            "page": page,
+            "page_size": page_size,
+            "items": rows[start:end],
+        }
+
+    @app.get("/api/audit/verify")
+    def verify_audit() -> dict[str, Any]:
+        audit_path = res_path / "audit.jsonl"
+        if not audit_path.exists():
+            raise HTTPException(status_code=404, detail="audit.jsonl not found")
+        entries = AuditLog.from_jsonl(audit_path)
+        valid, err = AuditLog().verify_chain(entries)
+        head = entries[-1].entry_hash if entries else ""
+        return {
+            "valid": valid,
+            "error": err,
+            "entry_count": len(entries),
+            "head_hash": head,
+        }
+
+    @app.get("/api/config")
+    def get_config() -> dict[str, Any]:
+        cfg_path = res_path / "config.json"
+        if cfg_path.exists():
+            return _read_json(cfg_path, "config.json")
+        from portfolio.config import load_config
+
+        return json.loads(load_config().model_dump_json())
 
     if resolved_static is not None and resolved_static.exists():
         assets_dir = resolved_static / "assets"

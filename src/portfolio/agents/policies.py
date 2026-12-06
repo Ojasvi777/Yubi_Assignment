@@ -257,7 +257,7 @@ def build_trader_orders(
     if total_cents <= 0:
         return []
 
-    sells: List[Order] = []
+    sells: List[tuple[int, Order]] = []
     buys: List[Order] = []
     seq = 0
 
@@ -304,11 +304,21 @@ def build_trader_orders(
             tgt_w = 0.0
 
         delta_w = tgt_w - cur_w
+        is_incompat = (
+            inst.restricted
+            or tkr in cfg.compliance.restricted_tickers
+            or tkr in client.restrictions
+            or inst.risk_rating > client.risk_tolerance
+        )
         must_trim = (
             tkr in alert_tickers
+            or is_incompat
             or inst.asset_class in has_class_alert
             or (has_cash_alert and held_qty > 0 and delta_w < 0)
         )
+        # On a day with unsuitable/restricted remediation, reserve turnover exclusively for required trims
+        if has_hard_profile_alert and not must_trim:
+            continue
         if not must_trim and abs(delta_w) < drift_thresh and day > 0:
             continue
 
@@ -319,14 +329,18 @@ def build_trader_orders(
             if qty > 0:
                 seq += 1
                 agent_name = "risk_agent" if must_trim else "strategist"
+                priority = 0 if is_incompat else (1 if must_trim else 2)
                 sells.append(
-                    Order(
-                        order_id=f"d{day}-{client.client_id}-s{seq}-{tkr}",
-                        client_id=client.client_id,
-                        ticker=tkr,
-                        side=OrderSide.SELL,
-                        qty=qty,
-                        proposed_by=agent_name,
+                    (
+                        priority,
+                        Order(
+                            order_id=f"d{day}-{client.client_id}-s{seq}-{tkr}",
+                            client_id=client.client_id,
+                            ticker=tkr,
+                            side=OrderSide.SELL,
+                            qty=qty,
+                            proposed_by=agent_name,
+                        ),
                     )
                 )
         elif delta_w > 0 and not skip_buys:
@@ -345,7 +359,8 @@ def build_trader_orders(
                     )
                 )
 
-    return sells + buys
+    sells.sort(key=lambda item: item[0])
+    return [order for _, order in sells] + buys
 
 
 def build_mandatory_remediation_orders(

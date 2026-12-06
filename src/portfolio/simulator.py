@@ -196,7 +196,11 @@ def run_simulation(
             daily_turnover_cents=ledger.daily_turnover_cents(order.client_id),
         )
         gate_latencies_ns.append(decision.latency_ns)
-        audit_log.append(day=day, event_type="DECISION", payload=decision.model_dump(mode="json"))
+        audit_log.append(
+            day=day,
+            event_type="DECISION",
+            payload=decision.model_dump(mode="json", exclude={"latency_ns"}),
+        )
 
         price_c = prices_cents.get(order.ticker, 0)
         decision_records.append(
