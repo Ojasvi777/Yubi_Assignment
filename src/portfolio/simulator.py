@@ -238,6 +238,8 @@ def run_simulation(
         gate_latencies_ns.append(decision.latency_ns)
         dec_payload = decision.model_dump(mode="json", exclude={"latency_ns"})
         dec_payload["origin"] = order.origin
+        dec_payload["proposer"] = order.proposer
+        dec_payload["proposed_by"] = order.proposed_by
         audit_log.append(day=day, event_type="DECISION", payload=dec_payload)
 
         price_c = prices_cents.get(order.ticker, 0)
@@ -250,6 +252,7 @@ def run_simulation(
                 side=order.side,
                 qty=order.qty,
                 proposed_by=order.proposed_by,
+                proposer=order.proposer,
                 status=decision.status,
                 reason_code=decision.reason_code,
                 detail=decision.detail,
@@ -283,6 +286,8 @@ def run_simulation(
                     "qty": order.qty,
                     "price_cents": price_c,
                     "origin": order.origin,
+                    "proposer": order.proposer,
+                    "proposed_by": order.proposed_by,
                     "executed": res.executed,
                     "notional_cents": res.notional_cents,
                 },

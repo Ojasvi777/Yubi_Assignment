@@ -39,11 +39,16 @@ def test_chaos_proposer_blocks_all_adversarial_orders_and_is_deterministic() -> 
         {"SINGLE_NAME_CAP_BREACH", "ASSET_CLASS_CAP_BREACH", "CASH_BUFFER_BREACH"} & reasons
     )
 
-    # Verify origin="chaos" appears on chaos entries in audit log
+    # Verify origin="chaos" and proposer="chaos" appear on chaos entries in audit log
     chaos_proposals = [
         e for e in out1.audit_log.entries if e.event_type == "PROPOSAL" and e.payload.get("origin") == "chaos"
     ]
     assert len(chaos_proposals) == s1.chaos_injected
+    assert all(e.payload.get("proposer") == "chaos" for e in chaos_proposals)
+
+    # Verify proposer attribution across decisions
+    proposers = {d.proposer for d in out1.decisions}
+    assert {"strategist", "onboarding", "chaos"}.issubset(proposers)
 
 
 def test_chaos_disabled_injects_zero() -> None:

@@ -54,6 +54,7 @@ export default function App() {
   const [decClient, setDecClient] = useState("");
   const [decReason, setDecReason] = useState("");
   const [decOutcome, setDecOutcome] = useState("");
+  const [decProposer, setDecProposer] = useState("");
   const [decDayMin, setDecDayMin] = useState("");
   const [decDayMax, setDecDayMax] = useState("");
 
@@ -95,6 +96,7 @@ export default function App() {
     if (decClient) params.set("client_id", decClient);
     if (decReason) params.set("reason_code", decReason);
     if (decOutcome) params.set("status", decOutcome);
+    if (decProposer) params.set("proposer", decProposer);
     if (decDayMin) params.set("day_min", decDayMin);
     if (decDayMax) params.set("day_max", decDayMax);
     const res = await fetch(`/api/decisions?${params.toString()}`);
@@ -103,7 +105,7 @@ export default function App() {
       setDecItems(data.items);
       setDecMeta({ total: data.total, approved: data.approved, rejected: data.rejected });
     }
-  }, [decPage, decClient, decReason, decOutcome, decDayMin, decDayMax]);
+  }, [decPage, decClient, decReason, decOutcome, decProposer, decDayMin, decDayMax]);
 
   const loadAudit = useCallback(async () => {
     const [listRes, verRes] = await Promise.all([
@@ -732,6 +734,20 @@ export default function App() {
                   <option value="APPROVE">APPROVE</option>
                   <option value="REJECT">REJECT</option>
                 </select>
+                <select
+                  className="select"
+                  value={decProposer}
+                  onChange={(e) => {
+                    setDecProposer(e.target.value);
+                    setDecPage(1);
+                  }}
+                >
+                  <option value="">Proposer: All</option>
+                  <option value="strategist">strategist</option>
+                  <option value="onboarding">onboarding</option>
+                  <option value="risk_remediation">risk_remediation</option>
+                  <option value="chaos">chaos</option>
+                </select>
                 <input
                   className="input"
                   style={{ width: 95 }}
@@ -778,7 +794,7 @@ export default function App() {
             <div className="card" style={{ marginBottom: 14 }}>
               <table>
                 <thead>
-                  <tr><th>Day</th><th>Client</th><th>Agent</th><th>Ticker</th><th>Side</th><th>Qty</th><th>Outcome</th><th>Reason Code</th><th>Latency</th></tr>
+                  <tr><th>Day</th><th>Client</th><th>Agent</th><th>Proposer</th><th>Ticker</th><th>Side</th><th>Qty</th><th>Outcome</th><th>Reason Code</th><th>Latency</th></tr>
                 </thead>
                 <tbody>
                   {decItems.map((d) => (
@@ -786,6 +802,7 @@ export default function App() {
                       <td>{d.day}</td>
                       <td><strong>{d.client_id}</strong></td>
                       <td>{d.proposed_by}</td>
+                      <td><span className={`badge ${d.proposer === "chaos" ? "badge-red" : d.proposer === "onboarding" ? "badge-amber" : "badge-green"}`}>{d.proposer}</span></td>
                       <td>{d.ticker}</td>
                       <td>{d.side}</td>
                       <td>{d.qty}</td>

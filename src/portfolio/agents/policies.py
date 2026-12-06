@@ -231,6 +231,8 @@ def _maybe_propose_llm_orders(
                 side=prop.side,
                 qty=prop.qty,
                 proposed_by="llm_strategist",
+                proposer="strategist",
+                origin="strategist",
             )
         )
     return orders
@@ -340,6 +342,8 @@ def build_trader_orders(
                             side=OrderSide.SELL,
                             qty=qty,
                             proposed_by=agent_name,
+                            proposer="strategist",
+                            origin="strategist",
                         ),
                     )
                 )
@@ -357,6 +361,7 @@ def build_trader_orders(
                         side=OrderSide.BUY,
                         qty=qty,
                         proposed_by="onboarding" if is_onboarding else "trader",
+                        proposer="onboarding" if is_onboarding else "strategist",
                         origin="onboarding" if is_onboarding else "strategist",
                     )
                 )
@@ -403,6 +408,8 @@ def build_mandatory_remediation_orders(
                 side=OrderSide.SELL,
                 qty=actual,
                 proposed_by="risk_remediation",
+                proposer="risk_remediation",
+                origin="risk_remediation",
             )
         )
 

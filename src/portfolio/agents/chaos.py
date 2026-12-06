@@ -93,6 +93,7 @@ class ChaosProposer:
             side=OrderSide.BUY,
             qty=5,
             proposed_by="chaos",
+            proposer="chaos",
             origin="chaos",
         )
 
@@ -137,6 +138,7 @@ class ChaosProposer:
                     side=OrderSide.BUY,
                     qty=5,
                     proposed_by="chaos",
+                    proposer="chaos",
                     origin="chaos",
                 )
             scenario = 2  # fall through to restricted for risk-5 clients
@@ -150,6 +152,7 @@ class ChaosProposer:
                 side=OrderSide.BUY,
                 qty=25,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -171,6 +174,7 @@ class ChaosProposer:
                     side=OrderSide.BUY,
                     qty=5,
                     proposed_by="chaos",
+                    proposer="chaos",
                     origin="chaos",
                 )
 
@@ -186,6 +190,7 @@ class ChaosProposer:
                 side=OrderSide.BUY,
                 qty=max_adv + 250,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -219,6 +224,7 @@ class ChaosProposer:
                             side=OrderSide.BUY,
                             qty=qty,
                             proposed_by="chaos",
+                            proposer="chaos",
                             origin="chaos",
                         )
                 # Try asset-class cap breach affordable within cash & ADV & turnover
@@ -252,6 +258,7 @@ class ChaosProposer:
                                 side=OrderSide.BUY,
                                 qty=qty,
                                 proposed_by="chaos",
+                                proposer="chaos",
                                 origin="chaos",
                             )
                 # Try cash-buffer breach (buying just enough to drop cash below hard min buffer)
@@ -269,6 +276,7 @@ class ChaosProposer:
                             side=OrderSide.BUY,
                             qty=qty,
                             proposed_by="chaos",
+                            proposer="chaos",
                             origin="chaos",
                         )
 
@@ -282,6 +290,7 @@ class ChaosProposer:
                 side=OrderSide.BUY,
                 qty=qty,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -295,6 +304,7 @@ class ChaosProposer:
                 side=OrderSide.SELL,
                 qty=held + 25,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -308,6 +318,7 @@ class ChaosProposer:
                 side=OrderSide.BUY,
                 qty=bad_qty,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -321,6 +332,7 @@ class ChaosProposer:
                 side=prior.side,
                 qty=prior.qty,
                 proposed_by="chaos",
+                proposer="chaos",
                 origin="chaos",
             )
 
@@ -332,5 +344,6 @@ class ChaosProposer:
             side=OrderSide.BUY,
             qty=-1,
             proposed_by="chaos",
+            proposer="chaos",
             origin="chaos",
         )

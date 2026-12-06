@@ -73,6 +73,9 @@ class Client(BaseModel):
     holdings: Dict[str, int] = Field(default_factory=dict)
 
 
+ProposerType = Literal["strategist", "risk_remediation", "chaos", "onboarding"]
+
+
 class Order(BaseModel):
     order_id: str = Field(min_length=1)
     client_id: str = Field(min_length=1)
@@ -80,6 +83,7 @@ class Order(BaseModel):
     side: OrderSide
     qty: int
     proposed_by: str = "trader"
+    proposer: ProposerType = "strategist"
     origin: str = "strategist"
 
 
@@ -230,6 +234,7 @@ class DecisionRecord(BaseModel):
     side: OrderSide
     qty: int
     proposed_by: str
+    proposer: ProposerType = "strategist"
     status: DecisionStatus
     reason_code: ReasonCode
     detail: str

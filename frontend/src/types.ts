@@ -110,6 +110,7 @@ export interface DecisionRecord {
   side: "BUY" | "SELL";
   qty: number;
   proposed_by: string;
+  proposer: "strategist" | "risk_remediation" | "chaos" | "onboarding";
   status: "APPROVE" | "REJECT";
   reason_code: string;
   detail: string;

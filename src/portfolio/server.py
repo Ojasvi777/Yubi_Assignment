@@ -99,6 +99,7 @@ def create_app(
         client_id: str | None = None,
         reason_code: str | None = None,
         status: str | None = None,
+        proposer: str | None = None,
         day_min: int | None = None,
         day_max: int | None = None,
         page: int = Query(default=1, ge=1),
@@ -112,6 +113,8 @@ def create_app(
             if reason_code and r.get("reason_code") != reason_code:
                 continue
             if status and r.get("status") != status:
+                continue
+            if proposer and r.get("proposer") != proposer:
                 continue
             if day_min is not None and r.get("day", 0) < day_min:
                 continue
