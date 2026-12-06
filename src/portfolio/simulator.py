@@ -130,6 +130,7 @@ def run_simulation(
     days: int,
     config: SystemConfig,
     config_path: str = "limits.yaml",
+    extra_events: Dict[int, List[ProfileEvent]] | None = None,
 ) -> SimulationOutput:
     """Execute full end-to-end portfolio management simulation."""
     wall_t0 = time.perf_counter()
@@ -146,6 +147,9 @@ def run_simulation(
         days=days,
         instruments=market.instruments,
     )
+    if extra_events:
+        for ev_day, ev_list in extra_events.items():
+            events_by_day.setdefault(ev_day, []).extend(ev_list)
 
     ledger = PortfolioLedger(initial_clients)
     audit_log = AuditLog()
@@ -217,7 +221,7 @@ def run_simulation(
         orders_proposed += 1
         if is_chaos:
             chaos_injected += 1
-        if remediation:
+        if remediation or order.proposer == "risk_remediation":
             remediation_orders_total += 1
         audit_log.append(
             day=day,

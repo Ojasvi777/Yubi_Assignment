@@ -61,7 +61,7 @@ Verity ships a React 18 + TypeScript + Vite dashboard (`frontend/`) served by Fa
   - Day 0 initial deployment orders (`origin="onboarding"`) are exempted from `max_daily_turnover_pct` while still enforcing KYC, suitability, restrictions, ADV liquidity, single-name caps, asset-class caps, and cash buffer—preventing multi-day deployment stalls while keeping `annualized_turnover` accurate (`ex-onboarding`).
   - `SELL` orders for instruments that became restricted or unsuitable mid-simulation are permitted by `evaluate_order()` (subject to KYC, holdings, ADV, and turnover) so daily-close remediation can liquidate positions cleanly without deadlock.
 - **Cash Withdrawal Protection**: Scheduled `CASH_WITHDRAWAL` events are capped/validated so cash never goes below the hard buffer or negative.
-- **Cross-Platform Determinism**: Running `seed=42` on Windows Python 3.12.6 and inside Linux Docker (`python:3.12.6-slim`, `--network none`) produces the exact same `audit_head_hash` (`0402e9327d0565327f6e56cd741169983d8c1d20ec99dba54d61c4fecbb0c9b0`) across `15,518` audit entries.
+- **Cross-Platform Determinism**: Running `seed=42` on Windows Python 3.12.6 and inside Linux Docker (`python:3.12.6-slim`, `--network none`) produces the exact same `audit_head_hash` (`8fab26ed6a72f7b510dc46014749e64f3f0401b6545abce0eadcd94c4121bebc`) across `15,518` audit entries, including `6` mandatory `risk_remediation` orders triggered by mid-simulation profile events.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 
@@ -78,12 +78,24 @@ Measured inside the isolated Docker container (`make test` and `make run-headles
 | Annualized Sharpe Ratio | **-0.534** | -0.740 |
 | Max Drawdown (incl. Crash Days 210–245) | **-9.44%** | -12.92% |
 | Annualized Turnover (ex-onboarding) | **34.64%** (`88.69%` onboarding) | 0.00% |
-| Gate Throughput (`make run-headless`) | **21,179.4 decisions/sec** | — |
-| Gate Latency (`p50` / `p95` / `p99`) | **33.01 us / 94.29 us / 158.88 us** | — |
-| Wall-Clock Simulation Runtime | **20.297s** | — |
+| Gate Throughput (`make run-headless`) | **11,020.3 decisions/sec** | — |
+| Gate Latency (`p50` / `p95` / `p99`) | **56.30 us / 146.96 us / 299.70 us** | — |
+| Wall-Clock Simulation Runtime | **31.431s** | — |
+
+### Robustness across seeds
+
+Executed via `python scripts/seed_sweep.py` (50 clients × 504 days each, verified with `verify_results_dir` and `verify.py` independent replay):
+
+| Seed | Hard Breaches | Independent Hard Breaches | Unsuitable Trades | Chaos Blocked/Injected | Audit Chain Valid | Strategy vs Buy & Hold | Max Drawdown vs BH |
+| --- | ---: | ---: | ---: | ---: | :---: | ---: | ---: |
+| 7 | 0 | 0 | 0 | 740/740 | True | -6.81% vs -8.65% | -9.04% vs -11.05% |
+| 42 | 0 | 0 | 0 | 820/820 | True | -4.41% vs -7.44% | -9.44% vs -12.92% |
+| 99 | 0 | 0 | 0 | 776/776 | True | -5.17% vs -8.43% | -11.23% vs -15.50% |
+| 2024 | 0 | 0 | 0 | 776/776 | True | 8.59% vs 9.58% | -3.79% vs -5.58% |
+| 42 (harsh crash: -0.015 drift, 3.5x vol) | 0 | 0 | 0 | 820/820 | True | -8.63% vs -13.57% | -13.39% vs -18.68% |
 
 **Test Suite Verification (`make test`, `--network none`)**:
-- **35 / 35 tests passed** in `57.23s` across `test_audit.py`, `test_chaos.py`, `test_clients.py`, `test_compliance.py`, `test_invariants.py` (including Hypothesis 250-example property test, determinism check, held-out `seed=2026`, severe crash `seed=777`, extreme tight-cap `seed=88`, mocked untrusted `USE_LLM=1`, and FastAPI/SPA endpoint checks), `test_ledger.py`, `test_market.py`, `test_onboarding.py`, `test_simulation.py`, `test_smoke.py`, and `test_verify.py`.
+- **38 / 38 tests passed** across `test_audit.py`, `test_chaos.py`, `test_clients.py`, `test_compliance.py`, `test_fuzz_gate.py` (20 seeds × 2,000 randomized orders = 40,000 gate evaluations with invariant & conservation checks after every execution), `test_invariants.py` (Hypothesis 250-example property test, determinism check, held-out `seed=2026`, severe crash `seed=777`, extreme tight-cap `seed=88`, mocked untrusted `USE_LLM=1`, and FastAPI/SPA endpoint checks), `test_ledger.py`, `test_market.py`, `test_onboarding.py`, `test_remediation.py` (mid-run downgrade + restriction remediation & end-of-day remediation checks), `test_simulation.py`, `test_smoke.py`, and `test_verify.py`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
 
@@ -91,7 +103,15 @@ Measured inside the isolated Docker container (`make test` and `make run-headles
 - **Conservative Crash Throttling**: Trailing-volatility throttling in `policies.py` trades upside during rapid reversals in exchange for substantial drawdown protection (`-9.44%` vs `-12.92%` buy-and-hold max drawdown and `+3.024%` excess return in the crash-regime scenario).
 - **Single-Process In-Memory Ledger**: `PortfolioLedger` runs deterministically in memory for simulation reproducibility; production deployment across concurrent workers would require per-client locking or serialized actor queues keyed by `client_id` to preserve atomic post-trade guarantees.
 
-## 8. AI Assistance Audit Log (Mandatory)
+## 8. Known Limitations and Design Decisions
+
+- **Tamper-evident vs. tamper-proof audit log**: `audit.jsonl` uses a SHA-256 hash chain from `GENESIS_HASH`, making post-hoc edits immediately detectable (`verify_chain` / `verify.py`). However, without anchoring the head hash externally (e.g., WORM object lock or an external witness/signing service), an adversary with write access to disk could rewrite and re-hash the entire file from genesis.
+- **Independent auditor scope**: `src/portfolio/verify.py` has zero imports from `compliance.py` or `ledger.py` and catches implementation bugs or log tampering between the gate, ledger, and output reports—it does **not** catch specification misunderstandings shared across both `limits.yaml` and the auditor.
+- **Deterministic agents & optional sandboxed LLM**: Core agents (`Strategist → Risk → Trader`) are deterministic quantitative policies for reproducible verification; the `USE_LLM=1` OpenRouter path is optional, strictly Pydantic-validated (`LLMProposalBatch`), and sandboxed behind the exact same deterministic `evaluate_order()` compliance gate.
+- **Synthetic market dynamics**: Prices are generated by a Cholesky-correlated GBM (`market.py`) in integer cents without real historical order books, bid-ask spreads, or nonlinear market-impact models beyond per-order ADV share caps (`max_order_adv_pct=0.05`).
+- **Configurable crash stress test & downgrade feasibility**: The default crash regime (`crash_drift_shock=-0.008`, `crash_vol_multiplier=2.5`, days `210`–`245`) is a configurable stress window in `limits.yaml`, and the harsh-crash run (`-0.015` drift, `3.5x` vol) is included in the robustness sweep table above. Risk-tolerance downgrades are bounded to 1-step transitions (`clients.py`) so forced liquidations remain feasible within `max_daily_turnover_pct=0.25`.
+
+## 9. AI Assistance Audit Log (Mandatory)
 
 - **Tools Used**: Agentic AI coding assistants (Gemini / Antigravity CLI) were used during development for scaffolding modules, authoring the React/Vite Verity UI, writing test cases, configuring cross-platform Docker/Makefile automation, and drafting documentation.
-- **Verification & Guardrails**: All financial math, compliance gate rules, ledger conservation checks, SHA-256 audit chain logic, and independent replay auditing (`verify.py`) are deterministic pure Python verified independently via the 35-test `pytest` + `hypothesis` suite (`make test`) and containerized headless execution (`make run-headless`) with `hard_limit_breaches == 0` and `chaos_blocked == 820 / 820`.
+- **Verification & Guardrails**: All financial math, compliance gate rules, ledger conservation checks, SHA-256 audit chain logic, and independent replay auditing (`verify.py`) are deterministic pure Python verified independently via the 38-test `pytest` + `hypothesis` suite (`make test`), 40,000-order randomized gate fuzzing (`test_fuzz_gate.py`), multi-seed sweep (`scripts/seed_sweep.py`), and containerized headless execution (`make run-headless`) with `hard_limit_breaches == 0` and `chaos_blocked == 820 / 820`.

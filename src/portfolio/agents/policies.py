@@ -342,8 +342,8 @@ def build_trader_orders(
                             side=OrderSide.SELL,
                             qty=qty,
                             proposed_by=agent_name,
-                            proposer="strategist",
-                            origin="strategist",
+                            proposer="risk_remediation" if is_incompat else "strategist",
+                            origin="risk_remediation" if is_incompat else "strategist",
                         ),
                     )
                 )
