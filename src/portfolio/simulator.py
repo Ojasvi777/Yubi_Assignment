@@ -149,6 +149,33 @@ def run_simulation(
 
     ledger = PortfolioLedger(initial_clients)
     audit_log = AuditLog()
+    audit_log.append(
+        day=0,
+        event_type="UNIVERSE_SNAPSHOT",
+        payload={
+            "instruments": {
+                tkr: {
+                    "asset_class": inst.asset_class.value,
+                    "risk_rating": inst.risk_rating,
+                    "restricted": inst.restricted,
+                }
+                for tkr, inst in sorted(market.instruments.items())
+            }
+        },
+    )
+    for c_init in sorted(initial_clients, key=lambda c: c.client_id):
+        audit_log.append(
+            day=0,
+            event_type="CLIENT_INIT",
+            payload={
+                "client_id": c_init.client_id,
+                "cash_cents": c_init.cash_cents,
+                "risk_tolerance": c_init.risk_tolerance,
+                "restrictions": list(c_init.restrictions),
+                "kyc_status": c_init.kyc_status.value,
+                "kyc_expiry_day": c_init.kyc_expiry_day,
+            },
+        )
     coordinator = AgentCoordinator(config)
     chaos = ChaosProposer(seed, config)
     day0_prices = market.prices_on_day(0)
@@ -251,6 +278,10 @@ def run_simulation(
                 payload={
                     "order_id": order.order_id,
                     "client_id": order.client_id,
+                    "ticker": order.ticker,
+                    "side": order.side.value,
+                    "qty": order.qty,
+                    "price_cents": price_c,
                     "origin": order.origin,
                     "executed": res.executed,
                     "notional_cents": res.notional_cents,
@@ -276,6 +307,7 @@ def run_simulation(
         for ev in events_by_day.get(day, []):
             cid = ev.client_id
             event_clients.add(cid)
+            ev_payload = ev.model_dump(mode="json")
             if ev.event_type == "RISK_TOLERANCE_CHANGE":
                 ledger.update_client_profile(cid, risk_tolerance=int(ev.value))
             elif ev.event_type == "ADD_RESTRICTION":
@@ -287,6 +319,7 @@ def run_simulation(
                 ledger.apply_cash_flow(cid, delta)
                 baseline.apply_cash_flow(cid, delta)
                 day_cf_cents[cid] += delta
+                ev_payload["applied_delta_cents"] = delta
             elif ev.event_type == "CASH_WITHDRAWAL":
                 cur_cash = ledger.get_client(cid).cash_cents
                 actual_wd = min(int(ev.value), cur_cash)
@@ -294,9 +327,10 @@ def run_simulation(
                     ledger.apply_cash_flow(cid, -actual_wd)
                     baseline.apply_cash_flow(cid, -actual_wd)
                     day_cf_cents[cid] -= actual_wd
+                ev_payload["applied_delta_cents"] = -actual_wd
 
-            audit_log.append(day=day, event_type="PROFILE_EVENT", payload=ev.model_dump(mode="json"))
-            client_events_log[cid].append(ev.model_dump(mode="json"))
+            audit_log.append(day=day, event_type="PROFILE_EVENT", payload=ev_payload)
+            client_events_log[cid].append(ev_payload)
 
         # 2. Run LangGraph multi-agent pipeline (Strategist -> Risk -> Trader)
         clients_snap = ledger.all_clients()
@@ -356,6 +390,11 @@ def run_simulation(
                     _process_order(r_order, day, prices_cents, remediation=True)
 
         # 4. Daily-close hard compliance & conservation check
+        audit_log.append(
+            day=day,
+            event_type="MARKET_PRICES",
+            payload={"prices_cents": prices_cents},
+        )
         day_breaches = 0
         agg_nav_cents = 0
         agg_base_cents = 0

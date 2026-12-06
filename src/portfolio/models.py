@@ -128,6 +128,9 @@ class SoftLimitAlert(BaseModel):
 
 
 AuditEventType = Literal[
+    "UNIVERSE_SNAPSHOT",
+    "CLIENT_INIT",
+    "MARKET_PRICES",
     "PROPOSAL",
     "DECISION",
     "EXECUTION",
@@ -164,6 +167,8 @@ class SummaryReport(BaseModel):
     use_llm: bool = False
     runtime_seconds: float = Field(ge=0.0)
     hard_limit_breaches: int = Field(ge=0)
+    hard_breaches: int = Field(default=0, ge=0)
+    unsuitable_trades: int = Field(default=0, ge=0)
     soft_limit_alerts_triggered: int = Field(ge=0)
     remediation_orders: int = Field(ge=0)
     audit_chain_valid: bool

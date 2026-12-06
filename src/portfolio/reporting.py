@@ -11,6 +11,11 @@ from typing import Any, Dict, List
 from pydantic import BaseModel
 
 from portfolio.audit import AuditLog
+from portfolio.config import SystemConfig, load_config
+
+
+def load_config_json(path: Path) -> SystemConfig:
+    return SystemConfig.model_validate_json(path.read_text(encoding="utf-8"))
 from portfolio.models import (
     ClientReport,
     DecisionRecord,
@@ -18,6 +23,7 @@ from portfolio.models import (
     SummaryReport,
 )
 from portfolio.simulator import SimulationOutput
+from portfolio.verify import independent_audit_file
 
 
 class ClientsArtifact(BaseModel):
@@ -189,9 +195,19 @@ def _render_html_report(out: SimulationOutput) -> str:
 
 
 def write_results(out: SimulationOutput, output_dir: Path | str) -> None:
-    """Write all 7 simulation artifacts to output_dir."""
+    """Write all 7 simulation artifacts to output_dir using independent auditor counts."""
     out_path = Path(output_dir)
     out_path.mkdir(parents=True, exist_ok=True)
+
+    out.audit_log.to_jsonl(out_path / "audit.jsonl")
+    (out_path / "config.json").write_text(
+        out.config.model_dump_json(indent=2), encoding="utf-8"
+    )
+
+    ind = independent_audit_file(out_path / "audit.jsonl", out.config)
+    out.summary.hard_breaches = ind.hard_breaches
+    out.summary.unsuitable_trades = ind.unsuitable_trades
+    out.summary.audit_chain_valid = ind.chain_valid
 
     (out_path / "summary.json").write_text(
         out.summary.model_dump_json(indent=2), encoding="utf-8"
@@ -208,14 +224,8 @@ def write_results(out: SimulationOutput, output_dir: Path | str) -> None:
         for rec in out.decisions:
             fh.write(rec.model_dump_json() + "\n")
 
-    out.audit_log.to_jsonl(out_path / "audit.jsonl")
     (out_path / "report.md").write_text(_render_markdown_report(out), encoding="utf-8")
     (out_path / "report.html").write_text(_render_html_report(out), encoding="utf-8")
-
-    # Save active config snapshot for Verity Config tab
-    (out_path / "config.json").write_text(
-        out.config.model_dump_json(indent=2), encoding="utf-8"
-    )
 
 
 def verify_results_dir(output_dir: Path | str) -> tuple[bool, List[str]]:
@@ -238,6 +248,7 @@ def verify_results_dir(output_dir: Path | str) -> tuple[bool, List[str]]:
     if errors:
         return False, errors
 
+    summary: SummaryReport | None = None
     try:
         summary = SummaryReport.model_validate_json((out_path / "summary.json").read_text(encoding="utf-8"))
         if summary.hard_limit_breaches != 0:
@@ -281,6 +292,25 @@ def verify_results_dir(output_dir: Path | str) -> tuple[bool, List[str]]:
         ok, err = AuditLog().verify_chain(entries)
         if not ok:
             errors.append(f"audit.jsonl verification failed: {err}")
+        cfg_file = out_path / "config.json"
+        cfg = load_config_json(cfg_file) if cfg_file.exists() else load_config()
+        ind = independent_audit_file(out_path / "audit.jsonl", cfg)
+        if not ind.chain_valid:
+            errors.append(f"Independent auditor hash check failed: {ind.chain_error}")
+        if ind.hard_breaches != 0:
+            errors.append(f"Independent auditor found {ind.hard_breaches} hard breaches: {ind.breach_details[:3]}")
+        if ind.unsuitable_trades != 0:
+            errors.append(f"Independent auditor found {ind.unsuitable_trades} unsuitable trades")
+        if ind.unapproved_executions != 0:
+            errors.append(f"Independent auditor found {ind.unapproved_executions} unapproved executions")
+        if ind.negative_states != 0:
+            errors.append(f"Independent auditor found {ind.negative_states} negative cash/holding states")
+        if ind.duplicate_executions != 0:
+            errors.append(f"Independent auditor found {ind.duplicate_executions} duplicate executions")
+        if summary is not None and ind.hard_breaches != summary.hard_limit_breaches:
+            errors.append(
+                f"Auditor ({ind.hard_breaches}) disagrees with gate ({summary.hard_limit_breaches})"
+            )
     except Exception as exc:
         errors.append(f"audit.jsonl validation failed: {exc}")
 
