@@ -4,7 +4,8 @@
 - **Candidate Name**: Ojasvi
 - **Institution & Roll Identifier**: VIT Vellore ; 23BBS0012
 - **GitHub Repository Link**: https://github.com/Ojasvi777/Yubi_Assignment
-- **Target Commit Hash**: 390b0671a315557f71ed399342da3f67ab853729 (update after final push if submitting an external form)
+- **Target Commit Hash**: 824d114e1fbd8aed7cb5d383e2c39c0051d79bea
+- **Freeze Note**: Code and tests frozen at `824d114e1fbd8aed7cb5d383e2c39c0051d79bea`; subsequent commit updates `SUBMISSION.md` only.
 
 ## 1. Problem Definition
 
