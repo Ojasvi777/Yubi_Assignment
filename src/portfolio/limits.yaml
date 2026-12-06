@@ -53,3 +53,8 @@ agents:
   rebalance_drift_threshold: 0.02
   risk_var_confidence: 0.95
   risk_vol_lookback: 20
+
+chaos:
+  enabled: true
+  rate: 0.03
+

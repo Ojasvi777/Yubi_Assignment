@@ -46,6 +46,7 @@ class ReasonCode(str, Enum):
     CASH_BUFFER_BREACH = "CASH_BUFFER_BREACH"
     LIQUIDITY_ADV_BREACH = "LIQUIDITY_ADV_BREACH"
     TURNOVER_LIMIT_BREACH = "TURNOVER_LIMIT_BREACH"
+    DUPLICATE_ORDER_ID = "DUPLICATE_ORDER_ID"
 
 
 class Instrument(BaseModel):
@@ -79,6 +80,7 @@ class Order(BaseModel):
     side: OrderSide
     qty: int
     proposed_by: str = "trader"
+    origin: str = "strategist"
 
 
 class Decision(BaseModel):
@@ -170,6 +172,9 @@ class SummaryReport(BaseModel):
     orders_proposed: int = Field(ge=0)
     orders_approved: int = Field(ge=0)
     orders_rejected: int = Field(ge=0)
+    chaos_injected: int = Field(default=0, ge=0)
+    chaos_blocked: int = Field(default=0, ge=0)
+    chaos_executed: int = Field(default=0, ge=0)
     rejections_by_reason: Dict[str, int] = Field(default_factory=dict)
     aggregate_return_pct: float
     baseline_return_pct: float
@@ -179,6 +184,7 @@ class SummaryReport(BaseModel):
     aggregate_max_drawdown_pct: float
     baseline_max_drawdown_pct: float
     aggregate_annualized_turnover: float
+    onboarding_turnover_pct: float = 0.0
     gate_latency: GateLatencyMetrics
 
 
@@ -195,6 +201,7 @@ class ClientReport(BaseModel):
     sharpe: float
     max_drawdown_pct: float
     annualized_turnover: float
+    onboarding_turnover_pct: float = 0.0
     orders_approved: int
     orders_rejected: int
     hard_breaches: int = Field(ge=0)

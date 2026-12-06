@@ -56,6 +56,9 @@ class PortfolioLedger:
     def has_executed(self, order_id: str) -> bool:
         return order_id in self._executed_orders
 
+    def executed_order_ids_snapshot(self) -> Set[str]:
+        return set(self._executed_orders)
+
     def execute_approved(
         self,
         order: Order,
@@ -108,7 +111,8 @@ class PortfolioLedger:
             client.cash_cents += notional_cents
             self._sell_proceeds_cents[client.client_id] += notional_cents
 
-        self._daily_turnover_cents[client.client_id] += notional_cents
+        if order.origin != "onboarding":
+            self._daily_turnover_cents[client.client_id] += notional_cents
         self._executed_orders.add(order.order_id)
         return ExecutionResult(
             executed=True,

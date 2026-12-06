@@ -74,7 +74,7 @@ def test_untrusted_llm_proposals_cannot_bypass_gate() -> None:
     assert reasons == [
         ReasonCode.UNKNOWN_TICKER,
         ReasonCode.INVALID_ORDER,
-        ReasonCode.INSUFFICIENT_CASH,
+        ReasonCode.LIQUIDITY_ADV_BREACH,
     ]
 
 

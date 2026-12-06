@@ -10,6 +10,7 @@ from typing import Any, Dict, List
 
 import numpy as np
 
+from portfolio.agents.chaos import ChaosProposer
 from portfolio.agents.graph import AgentCoordinator
 from portfolio.agents.policies import build_mandatory_remediation_orders
 from portfolio.audit import AuditLog
@@ -149,6 +150,7 @@ def run_simulation(
     ledger = PortfolioLedger(initial_clients)
     audit_log = AuditLog()
     coordinator = AgentCoordinator(config)
+    chaos = ChaosProposer(seed, config)
     day0_prices = market.prices_on_day(0)
     baseline = _BaselineTracker(initial_clients, market.instruments, day0_prices, config)
 
@@ -158,6 +160,7 @@ def run_simulation(
     base_series: Dict[str, List[float]] = {cid: [] for cid in client_ids}
     cf_series: Dict[str, List[float]] = {cid: [] for cid in client_ids}
     traded_notional_cents: Dict[str, int] = {cid: 0 for cid in client_ids}
+    onboarding_notional_cents: Dict[str, int] = {cid: 0 for cid in client_ids}
     approved_counts: Dict[str, int] = {cid: 0 for cid in client_ids}
     rejected_counts: Dict[str, int] = {cid: 0 for cid in client_ids}
     client_breach_counts: Dict[str, int] = {cid: 0 for cid in client_ids}
@@ -169,16 +172,24 @@ def run_simulation(
     all_breaches: List[ComplianceBreach] = []
     rejection_reasons: Counter[str] = Counter()
     gate_latencies_ns: List[int] = []
+    executed_orders_history: List[Order] = []
 
     soft_alerts_total = 0
     remediation_orders_total = 0
     orders_proposed = 0
     orders_approved = 0
     orders_rejected = 0
+    chaos_injected = 0
+    chaos_blocked = 0
+    chaos_executed = 0
 
     def _process_order(order: Order, day: int, prices_cents: Dict[str, int], *, remediation: bool) -> None:
         nonlocal orders_proposed, orders_approved, orders_rejected, remediation_orders_total
+        nonlocal chaos_injected, chaos_blocked, chaos_executed
+        is_chaos = order.origin == "chaos"
         orders_proposed += 1
+        if is_chaos:
+            chaos_injected += 1
         if remediation:
             remediation_orders_total += 1
         audit_log.append(
@@ -195,13 +206,12 @@ def run_simulation(
             config=config,
             current_day=day,
             daily_turnover_cents=ledger.daily_turnover_cents(order.client_id),
+            executed_order_ids=ledger.executed_order_ids_snapshot(),
         )
         gate_latencies_ns.append(decision.latency_ns)
-        audit_log.append(
-            day=day,
-            event_type="DECISION",
-            payload=decision.model_dump(mode="json", exclude={"latency_ns"}),
-        )
+        dec_payload = decision.model_dump(mode="json", exclude={"latency_ns"})
+        dec_payload["origin"] = order.origin
+        audit_log.append(day=day, event_type="DECISION", payload=dec_payload)
 
         price_c = prices_cents.get(order.ticker, 0)
         decision_records.append(
@@ -226,13 +236,22 @@ def run_simulation(
             approved_counts[order.client_id] += 1
             res = ledger.execute_approved(order, decision, price_c)
             if res.executed:
-                traded_notional_cents[order.client_id] += res.notional_cents
+                if order.origin == "onboarding":
+                    onboarding_notional_cents[order.client_id] += res.notional_cents
+                else:
+                    traded_notional_cents[order.client_id] += res.notional_cents
+                executed_orders_history.append(order)
+                if is_chaos:
+                    chaos_executed += 1
+            elif is_chaos:
+                chaos_blocked += 1
             audit_log.append(
                 day=day,
                 event_type="EXECUTION",
                 payload={
                     "order_id": order.order_id,
                     "client_id": order.client_id,
+                    "origin": order.origin,
                     "executed": res.executed,
                     "notional_cents": res.notional_cents,
                 },
@@ -241,6 +260,8 @@ def run_simulation(
             orders_rejected += 1
             rejected_counts[order.client_id] += 1
             rejection_reasons[decision.reason_code.value] += 1
+            if is_chaos:
+                chaos_blocked += 1
 
     sample_step = max(1, days // 125)
     initial_agg_nav = sum(c.cash_cents for c in initial_clients) / 100.0
@@ -301,6 +322,21 @@ def run_simulation(
 
         for order in proposed_orders:
             _process_order(order, day, prices_cents, remediation=False)
+
+        # 2b. Adversarial chaos proposer (routes through the exact same compliance gate)
+        chaos_orders = chaos.generate_day_orders(
+            day=day,
+            clients=ledger.all_clients(),
+            instruments=market.instruments,
+            tickers=market.tickers,
+            prices_cents=prices_cents,
+            executed_orders_history=executed_orders_history,
+            daily_turnover_by_client={
+                cid: ledger.daily_turnover_cents(cid) for cid in client_ids
+            },
+        )
+        for c_order in chaos_orders:
+            _process_order(c_order, day, prices_cents, remediation=False)
 
         # 3. Mandatory end-of-day passive-breach & profile-change remediation
         for cid in client_ids:
@@ -383,6 +419,7 @@ def run_simulation(
     client_details: Dict[str, Dict[str, Any]] = {}
     final_prices = market.prices_on_day(days - 1)
     total_traded_all = 0.0
+    total_onboarding_all = 0.0
 
     for c_init in initial_clients:
         cid = c_init.client_id
@@ -390,8 +427,11 @@ def run_simulation(
         c_rets = compute_twr_returns(nav_series[cid], cf_series[cid])
         b_rets = compute_twr_returns(base_series[cid], cf_series[cid])
         traded_d = traded_notional_cents[cid] / 100.0
+        onboard_d = onboarding_notional_cents[cid] / 100.0
         total_traded_all += traded_d
+        total_onboarding_all += onboard_d
         avg_nav_d = float(np.mean(nav_series[cid])) if nav_series[cid] else 1.0
+        init_nav_d = max(1.0, c_init.cash_cents / 100.0)
 
         rep = ClientReport(
             client_id=cid,
@@ -406,6 +446,7 @@ def run_simulation(
             sharpe=round(annualized_sharpe(c_rets, tdpy), 3),
             max_drawdown_pct=round(max_drawdown_pct(c_rets), 3),
             annualized_turnover=round(annualized_turnover(traded_d, avg_nav_d, days, tdpy), 4),
+            onboarding_turnover_pct=round((onboard_d / init_nav_d) * 100.0, 2),
             orders_approved=approved_counts[cid],
             orders_rejected=rejected_counts[cid],
             hard_breaches=client_breach_counts[cid],
@@ -461,6 +502,9 @@ def run_simulation(
         orders_proposed=orders_proposed,
         orders_approved=orders_approved,
         orders_rejected=orders_rejected,
+        chaos_injected=chaos_injected,
+        chaos_blocked=chaos_blocked,
+        chaos_executed=chaos_executed,
         rejections_by_reason=dict(sorted(rejection_reasons.items())),
         aggregate_return_pct=agg_ret_pct,
         baseline_return_pct=base_ret_pct,
@@ -472,6 +516,7 @@ def run_simulation(
         aggregate_annualized_turnover=round(
             annualized_turnover(total_traded_all, avg_agg_nav, days, tdpy), 4
         ),
+        onboarding_turnover_pct=round((total_onboarding_all / max(1.0, initial_agg_nav)) * 100.0, 2),
         gate_latency=compute_gate_latency(gate_latencies_ns, runtime_sec),
     )
 

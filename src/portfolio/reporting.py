@@ -85,7 +85,8 @@ def _render_markdown_report(out: SimulationOutput) -> str:
         f"| Total Return | {s.aggregate_return_pct:.2f}% | {s.baseline_return_pct:.2f}% |",
         f"| Annualized Sharpe | {s.aggregate_sharpe:.3f} | {s.baseline_sharpe:.3f} |",
         f"| Max Drawdown | {s.aggregate_max_drawdown_pct:.2f}% | {s.baseline_max_drawdown_pct:.2f}% |",
-        f"| Annualized Turnover | {s.aggregate_annualized_turnover:.2%} | 0.00% |",
+        f"| Annualized Turnover (ex-onboarding) | {s.aggregate_annualized_turnover:.2%} | 0.00% |",
+        f"| Initial Onboarding Deployment | {s.onboarding_turnover_pct:.2f}% | — |",
         "",
         "## Gate Throughput & Latency",
         f"- **Decisions/sec**: `{s.gate_latency.decisions_per_sec:,.1f}`",
@@ -241,6 +242,12 @@ def verify_results_dir(output_dir: Path | str) -> tuple[bool, List[str]]:
         summary = SummaryReport.model_validate_json((out_path / "summary.json").read_text(encoding="utf-8"))
         if summary.hard_limit_breaches != 0:
             errors.append(f"Hard-limit breaches must be 0, found {summary.hard_limit_breaches}")
+        if summary.chaos_executed != 0:
+            errors.append(f"Chaos orders executed must be 0, found {summary.chaos_executed}")
+        if summary.chaos_blocked != summary.chaos_injected:
+            errors.append(
+                f"Chaos blocked ({summary.chaos_blocked}) != injected ({summary.chaos_injected})"
+            )
         if not summary.audit_chain_valid:
             errors.append("Summary reports invalid audit chain")
     except Exception as exc:

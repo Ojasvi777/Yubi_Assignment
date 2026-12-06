@@ -348,6 +348,7 @@ def build_trader_orders(
             qty = min(int(buy_val // price), max_adv_qty)
             if qty > 0:
                 seq += 1
+                is_onboarding = day == 0 and not client.holdings
                 buys.append(
                     Order(
                         order_id=f"d{day}-{client.client_id}-b{seq}-{tkr}",
@@ -355,7 +356,8 @@ def build_trader_orders(
                         ticker=tkr,
                         side=OrderSide.BUY,
                         qty=qty,
-                        proposed_by="trader",
+                        proposed_by="onboarding" if is_onboarding else "trader",
+                        origin="onboarding" if is_onboarding else "strategist",
                     )
                 )
 

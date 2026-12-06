@@ -89,6 +89,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     table.add_row("Audit Chain", f"{'VALID' if s.audit_chain_valid else 'INVALID'} ({s.audit_entry_count} entries)")
     table.add_row("Audit Head Hash", s.audit_head_hash[:16] + "...")
     table.add_row("Orders (Prop / App / Rej)", f"{s.orders_proposed} / {s.orders_approved} / {s.orders_rejected}")
+    table.add_row("Chaos Blocked", f"{s.chaos_blocked} / {s.chaos_injected} (executed: {s.chaos_executed})")
     table.add_row("Strategy vs Baseline Return", f"{s.aggregate_return_pct:.2f}% vs {s.baseline_return_pct:.2f}%")
     table.add_row("Sharpe (Strategy / BH)", f"{s.aggregate_sharpe:.3f} vs {s.baseline_sharpe:.3f}")
     table.add_row("Max Drawdown (Strat / BH)", f"{s.aggregate_max_drawdown_pct:.2f}% vs {s.baseline_max_drawdown_pct:.2f}%")

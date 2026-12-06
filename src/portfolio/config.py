@@ -66,11 +66,17 @@ class AgentsConfig(BaseModel):
     risk_vol_lookback: int = Field(default=20, ge=2)
 
 
+class ChaosConfig(BaseModel):
+    enabled: bool = True
+    rate: float = Field(default=0.03, ge=0.0, le=1.0)
+
+
 class SystemConfig(BaseModel):
     simulation: SimulationConfig
     compliance: ComplianceConfig
     market: MarketConfig
     agents: AgentsConfig
+    chaos: ChaosConfig = Field(default_factory=ChaosConfig)
 
 
 def load_config(path: str | Path | None = None) -> SystemConfig:

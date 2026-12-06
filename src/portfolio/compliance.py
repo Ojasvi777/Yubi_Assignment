@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import time
 from decimal import Decimal
-from typing import Dict, List
+from typing import Dict, List, Set
 
 from portfolio.config import SystemConfig
 from portfolio.models import (
@@ -76,12 +76,20 @@ def evaluate_order(
     config: SystemConfig,
     current_day: int,
     daily_turnover_cents: int = 0,
+    executed_order_ids: Set[str] | None = None,
 ) -> Decision:
     """Pure, deterministic atomic post-trade compliance gate."""
     start_ns = time.perf_counter_ns()
 
     if not order.order_id.strip():
         return _reject(order, ReasonCode.INVALID_ORDER, "Empty order_id", start_ns)
+    if executed_order_ids is not None and order.order_id in executed_order_ids:
+        return _reject(
+            order,
+            ReasonCode.DUPLICATE_ORDER_ID,
+            f"Duplicate order_id {order.order_id}",
+            start_ns,
+        )
     if order.client_id != client.client_id:
         return _reject(order, ReasonCode.UNKNOWN_CLIENT, "Client mismatch", start_ns)
     if order.qty <= 0:
@@ -101,6 +109,15 @@ def evaluate_order(
         )
 
     notional_cents = order.qty * price_cents
+
+    max_adv_shares = int(Decimal(str(config.compliance.max_order_adv_pct)) * Decimal(instrument.adv_shares))
+    if order.qty > max_adv_shares:
+        return _reject(
+            order,
+            ReasonCode.LIQUIDITY_ADV_BREACH,
+            f"Order qty {order.qty} > ADV limit {max_adv_shares}",
+            start_ns,
+        )
 
     if order.side == OrderSide.BUY:
         if _is_restricted(order.ticker, instrument, client, config):
@@ -131,28 +148,20 @@ def evaluate_order(
     else:
         return _reject(order, ReasonCode.INVALID_ORDER, f"Invalid side {order.side}", start_ns)
 
-    max_adv_shares = int(Decimal(str(config.compliance.max_order_adv_pct)) * Decimal(instrument.adv_shares))
-    if order.qty > max_adv_shares:
-        return _reject(
-            order,
-            ReasonCode.LIQUIDITY_ADV_BREACH,
-            f"Order qty {order.qty} > ADV limit {max_adv_shares}",
-            start_ns,
-        )
-
     pre_total_cents = _portfolio_nav_cents(client.cash_cents, client.holdings, prices_cents)
     if pre_total_cents <= 0:
         return _reject(order, ReasonCode.INVALID_ORDER, "Zero/negative pre-trade NAV", start_ns)
 
     new_turnover_cents = daily_turnover_cents + notional_cents
-    max_turnover_dec = Decimal(str(config.compliance.max_daily_turnover_pct)) * Decimal(pre_total_cents)
-    if Decimal(new_turnover_cents) > max_turnover_dec:
-        return _reject(
-            order,
-            ReasonCode.TURNOVER_LIMIT_BREACH,
-            f"Daily turnover {new_turnover_cents} > max {max_turnover_dec}",
-            start_ns,
-        )
+    if order.origin != "onboarding":
+        max_turnover_dec = Decimal(str(config.compliance.max_daily_turnover_pct)) * Decimal(pre_total_cents)
+        if Decimal(new_turnover_cents) > max_turnover_dec:
+            return _reject(
+                order,
+                ReasonCode.TURNOVER_LIMIT_BREACH,
+                f"Daily turnover {new_turnover_cents} > max {max_turnover_dec}",
+                start_ns,
+            )
 
     # Atomic post-trade portfolio projection (never mutates input client)
     post_holdings = dict(client.holdings)
