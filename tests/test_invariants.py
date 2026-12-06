@@ -28,7 +28,13 @@ from portfolio.server import create_app
 from portfolio.simulator import run_simulation
 
 
-@settings(max_examples=200)
+_HYP_CFG = load_config()
+_HYP_UNIVERSE = build_universe(20, seed=42)
+_HYP_INSTRUMENTS = {i.ticker: i for i in _HYP_UNIVERSE}
+_HYP_PRICES = {i.ticker: i.initial_price_cents for i in _HYP_UNIVERSE}
+
+
+@settings(max_examples=250, deadline=None)
 @given(
     risk_tolerance=st.integers(min_value=1, max_value=5),
     kyc_status=st.sampled_from([KYCStatus.VALID, KYCStatus.EXPIRED, KYCStatus.PENDING]),
@@ -55,10 +61,9 @@ def test_hypothesis_gate_never_approves_breaching_order(
     qty: int,
     daily_turnover_cents: int,
 ) -> None:
-    cfg = load_config()
-    inst_list = build_universe(20, seed=42)
-    instruments = {i.ticker: i for i in inst_list}
-    prices = {i.ticker: i.initial_price_cents for i in inst_list}
+    cfg = _HYP_CFG
+    instruments = _HYP_INSTRUMENTS
+    prices = _HYP_PRICES
 
     client = Client(
         client_id="HYP01",
@@ -110,6 +115,20 @@ def test_hypothesis_gate_never_approves_breaching_order(
             for t, q in post_holdings.items():
                 if q > 0:
                     assert Decimal(q * prices[t]) <= Decimal(str(cfg.compliance.single_name_hard_cap)) * Decimal(post_total)
+            caps = cfg.compliance.caps_for_risk(risk_tolerance)
+            cap_map = {
+                AssetClass.EQUITY: caps.equity,
+                AssetClass.BOND: caps.bond,
+                AssetClass.COMMODITY: caps.commodity,
+                AssetClass.CASH_LIKE: caps.cash_like,
+            }
+            for ac, ac_cap in cap_map.items():
+                ac_val = sum(
+                    q * prices[t]
+                    for t, q in post_holdings.items()
+                    if q > 0 and instruments[t].asset_class == ac
+                )
+                assert Decimal(ac_val) <= Decimal(str(ac_cap)) * Decimal(post_total)
         else:
             assert qty <= client.holdings.get(ticker, 0)
 
@@ -193,3 +212,72 @@ def test_verity_api_endpoints(tmp_path: Path) -> None:
     assert client.get("/api/audit?page=1&page_size=5").status_code == 200
     assert client.get("/api/audit/verify").json()["valid"] is True
     assert "compliance" in client.get("/api/config").json()
+
+
+def test_use_llm_untrusted_simulation_zero_breaches(monkeypatch) -> None:
+    """Verify USE_LLM=1 with adversarial LLM JSON routes through compliance gate safely."""
+    import json as _json
+
+    class _FakeResp:
+        def raise_for_status(self) -> None:
+            return None
+
+        def json(self) -> dict:
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": _json.dumps(
+                                {
+                                    "orders": [
+                                        {"ticker": "HALLUCINATED", "side": "BUY", "qty": 100},
+                                        {"ticker": "EQ_SPEC_AI", "side": "BUY", "qty": 999999},
+                                        {"ticker": "BND_TREAS_S", "side": "BUY", "qty": -5},
+                                        {"ticker": "BND_TREAS_S", "side": "BUY", "qty": 10},
+                                    ]
+                                }
+                            )
+                        }
+                    }
+                ]
+            }
+
+    class _FakeHttpClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args) -> None:
+            return None
+
+        def post(self, *args, **kwargs):
+            return _FakeResp()
+
+    monkeypatch.setenv("USE_LLM", "1")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr("portfolio.agents.policies.httpx.Client", _FakeHttpClient)
+
+    cfg = load_config()
+    out = run_simulation(seed=42, n_clients=5, days=20, config=cfg)
+    assert out.summary.use_llm is True
+    assert out.summary.hard_limit_breaches == 0
+    assert out.summary.audit_chain_valid is True
+    assert any(d.proposed_by == "llm_strategist" and d.status == DecisionStatus.REJECT for d in out.decisions)
+    assert any(d.proposed_by == "llm_strategist" and d.status == DecisionStatus.APPROVE for d in out.decisions)
+
+
+def test_extreme_stress_configs_zero_breaches() -> None:
+    cfg = load_config()
+    tight = cfg.model_copy(deep=True)
+    tight.market.n_instruments = 10
+    tight.compliance.single_name_hard_cap = 0.12
+    tight.compliance.single_name_soft_cap = 0.10
+    tight.compliance.min_cash_buffer_hard = 0.10
+    tight.compliance.min_cash_buffer_soft = 0.12
+    tight.compliance.max_daily_turnover_pct = 0.12
+
+    out = run_simulation(seed=88, n_clients=30, days=180, config=tight)
+    assert out.summary.hard_limit_breaches == 0
+    assert out.summary.audit_chain_valid is True

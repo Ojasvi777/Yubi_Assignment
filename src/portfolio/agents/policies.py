@@ -39,7 +39,7 @@ def _trailing_vols(
     day: int,
     lookback: int,
 ) -> Dict[str, float]:
-    """Compute annualized trailing realized volatility using only prices <= day."""
+    """Compute annualized trailing realized volatility using prices <= day."""
     if day < 2:
         return {t: 0.15 for t in tickers}
     start = max(0, day - lookback)
@@ -77,21 +77,21 @@ def compute_strategist_targets(
     caps = cfg.compliance.caps_for_risk(client.risk_tolerance)
     soft_ratio = cfg.compliance.asset_class_soft_ratio
 
-    # Volatility-adaptive risky-asset throttling (purely backward-looking)
+    # Volatility-adaptive risky-asset throttling (active only above normal equity vol regime)
     eq_vols = [vols[inst.ticker] for inst in eligible if inst.asset_class == AssetClass.EQUITY]
     avg_eq_vol = float(np.mean(eq_vols)) if eq_vols else 0.15
-    vol_scale = min(1.0, max(0.45, 0.22 / max(avg_eq_vol, 0.08)))
+    vol_scale = min(1.0, max(0.45, 0.24 / max(avg_eq_vol, 0.10)))
 
     # Keep target cash slightly above soft buffer so routine drift stays safe
-    target_cash = max(cfg.compliance.min_cash_buffer_soft + 0.02, 0.09)
+    target_cash = max(cfg.compliance.min_cash_buffer_soft + 0.015, 0.085)
     investable_budget = max(0.0, 1.0 - target_cash)
 
     # Target class weights inside soft bounds
-    horizon_tilt = min(1.0, 0.70 + 0.01 * client.horizon_years)
+    horizon_tilt = min(1.0, 0.78 + 0.008 * client.horizon_years)
     desired_class_weights = {
-        AssetClass.EQUITY: caps.equity * soft_ratio * 0.90 * vol_scale * horizon_tilt,
-        AssetClass.COMMODITY: caps.commodity * soft_ratio * 0.75 * vol_scale,
-        AssetClass.BOND: caps.bond * soft_ratio * 0.85,
+        AssetClass.EQUITY: caps.equity * soft_ratio * 0.92 * vol_scale * horizon_tilt,
+        AssetClass.COMMODITY: caps.commodity * soft_ratio * 0.78 * vol_scale,
+        AssetClass.BOND: caps.bond * soft_ratio * 0.88,
         AssetClass.CASH_LIKE: caps.cash_like * 0.35,
     }
 
@@ -105,12 +105,12 @@ def compute_strategist_targets(
     for ac, ac_insts in by_class.items():
         if not ac_insts:
             continue
-        # Distribute class budget inverse-volatility across eligible instruments
-        inv_vols = [1.0 / vols[inst.ticker] for inst in ac_insts]
-        total_iv = sum(inv_vols)
+        # Inverse-volatility risk parity avoids short-horizon momentum churn
+        scores = [1.0 / vols[inst.ticker] for inst in ac_insts]
+        total_score = sum(scores)
         ac_budget = min(desired_class_weights[ac], len(ac_insts) * name_target_cap)
-        for inst, iv in zip(ac_insts, inv_vols):
-            w = ac_budget * (iv / total_iv)
+        for inst, sc in zip(ac_insts, scores):
+            w = ac_budget * (sc / total_score)
             raw_weights[inst.ticker] = min(w, name_target_cap)
 
     total_w = sum(raw_weights.values())

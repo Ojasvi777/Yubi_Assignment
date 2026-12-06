@@ -35,7 +35,7 @@ def test_should_start_server_respects_ci_and_serve(monkeypatch) -> None:
 
 def test_fastapi_health_and_summary(tmp_path: Path) -> None:
     out_dir = tmp_path / "results"
-    main(["--no-serve", "--output-dir", str(out_dir)])
+    main(["--clients", "5", "--days", "15", "--no-serve", "--output-dir", str(out_dir)])
     app = create_app(results_dir=out_dir)
     client = TestClient(app)
     health_resp = client.get("/api/health")

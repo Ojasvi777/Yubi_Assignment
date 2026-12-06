@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -449,7 +450,7 @@ def run_simulation(
         clients=n_clients,
         days=days,
         config_path=config_path,
-        use_llm=False,
+        use_llm=(os.environ.get("USE_LLM", "0").strip() == "1"),
         runtime_seconds=runtime_sec,
         hard_limit_breaches=len(all_breaches),
         soft_limit_alerts_triggered=soft_alerts_total,

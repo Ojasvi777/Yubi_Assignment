@@ -36,7 +36,7 @@ export default function App() {
   const [clients, setClients] = useState<ClientReport[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
   const [clientDetail, setClientDetail] = useState<ClientDetailPayload | null>(null);
-  const [clientTab, setClientTab] = useState<"overview" | "holdings" | "trades" | "events">("overview");
+  const [clientTab, setClientTab] = useState<"overview" | "allocation" | "holdings" | "trades" | "events">("overview");
   const [configData, setConfigData] = useState<SystemConfigPayload | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -54,6 +54,8 @@ export default function App() {
   const [decClient, setDecClient] = useState("");
   const [decReason, setDecReason] = useState("");
   const [decOutcome, setDecOutcome] = useState("");
+  const [decDayMin, setDecDayMin] = useState("");
+  const [decDayMax, setDecDayMax] = useState("");
 
   // Audit state
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
@@ -93,13 +95,15 @@ export default function App() {
     if (decClient) params.set("client_id", decClient);
     if (decReason) params.set("reason_code", decReason);
     if (decOutcome) params.set("status", decOutcome);
+    if (decDayMin) params.set("day_min", decDayMin);
+    if (decDayMax) params.set("day_max", decDayMax);
     const res = await fetch(`/api/decisions?${params.toString()}`);
     if (res.ok) {
       const data = await res.json();
       setDecItems(data.items);
       setDecMeta({ total: data.total, approved: data.approved, rejected: data.rejected });
     }
-  }, [decPage, decClient, decReason, decOutcome]);
+  }, [decPage, decClient, decReason, decOutcome, decDayMin, decDayMax]);
 
   const loadAudit = useCallback(async () => {
     const [listRes, verRes] = await Promise.all([
@@ -507,12 +511,66 @@ export default function App() {
             </div>
 
             <div className="tabs">
-              {(["overview", "holdings", "trades", "events"] as const).map((t) => (
+              {(["overview", "allocation", "holdings", "trades", "events"] as const).map((t) => (
                 <button key={t} className={`tab ${clientTab === t ? "active" : ""}`} onClick={() => setClientTab(t)}>
-                  {t === "overview" ? "Overview" : t === "holdings" ? "Holdings" : t === "trades" ? "Trades" : "Profile Events"}
+                  {t === "overview"
+                    ? "Overview"
+                    : t === "allocation"
+                    ? "Allocation"
+                    : t === "holdings"
+                    ? "Holdings"
+                    : t === "trades"
+                    ? "Trades"
+                    : "Profile Events"}
                 </button>
               ))}
             </div>
+
+            {clientTab === "allocation" && (
+              <div className="grid-2">
+                <div className="card">
+                  <h3 className="card-title">Allocation Over Time</h3>
+                  <AllocationChart
+                    history={clientDetail.detail.history}
+                    equityCap={
+                      configData?.compliance.asset_class_hard_caps[String(clientDetail.client.risk_tolerance)]?.equity ?? 0.55
+                    }
+                    bondCap={
+                      configData?.compliance.asset_class_hard_caps[String(clientDetail.client.risk_tolerance)]?.bond ?? 0.55
+                    }
+                  />
+                </div>
+                <div className="card">
+                  <h3 className="card-title">Latest Asset-Class Exposure vs. Hard Caps</h3>
+                  {(() => {
+                    const latest = clientDetail.detail.history[clientDetail.detail.history.length - 1];
+                    const caps = configData?.compliance.asset_class_hard_caps[String(clientDetail.client.risk_tolerance)];
+                    if (!latest || !caps) return <p className="kpi-sub">No allocation snapshot.</p>;
+                    const rows = [
+                      ["Equity", latest.equity, caps.equity],
+                      ["Bond", latest.bond, caps.bond],
+                      ["Commodity", latest.commodity, caps.commodity],
+                      ["Cash-Like", latest.cash_like, caps.cash_like],
+                      ["Cash Buffer", latest.cash, configData?.compliance.min_cash_buffer_hard ?? 0.05],
+                    ] as const;
+                    return (
+                      <table>
+                        <thead><tr><th>Class</th><th>Current</th><th>Hard Limit</th></tr></thead>
+                        <tbody>
+                          {rows.map(([label, cur, lim]) => (
+                            <tr key={label}>
+                              <td><strong>{label}</strong></td>
+                              <td>{(cur * 100).toFixed(1)}%</td>
+                              <td>{label === "Cash Buffer" ? `>= ${(lim * 100).toFixed(1)}%` : `<= ${(lim * 100).toFixed(1)}%`}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    );
+                  })()}
+                </div>
+              </div>
+            )}
 
             {clientTab === "overview" && (
               <>
@@ -674,6 +732,30 @@ export default function App() {
                   <option value="APPROVE">APPROVE</option>
                   <option value="REJECT">REJECT</option>
                 </select>
+                <input
+                  className="input"
+                  style={{ width: 95 }}
+                  type="number"
+                  min={0}
+                  placeholder="Day min"
+                  value={decDayMin}
+                  onChange={(e) => {
+                    setDecDayMin(e.target.value);
+                    setDecPage(1);
+                  }}
+                />
+                <input
+                  className="input"
+                  style={{ width: 95 }}
+                  type="number"
+                  min={0}
+                  placeholder="Day max"
+                  value={decDayMax}
+                  onChange={(e) => {
+                    setDecDayMax(e.target.value);
+                    setDecPage(1);
+                  }}
+                />
                 <button className="btn-primary" onClick={() => void loadDecisions()}>Apply Filters</button>
               </div>
             </div>
