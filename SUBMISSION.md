@@ -62,4 +62,4 @@ Seed `42`: `0` breaches, `0` unsuitable, `6` remediation orders, `820/820` chaos
 ## 8. AI Assistance Audit Log (Mandatory)
 
 - **Tools & role**: Gemini / Antigravity CLI reviewed architecture, configured Windows/Docker tooling, added verification tests, polished UI, and drafted docs.
-- **Flawed AI output & fix**: The AI initially wrote an 1,859-word `SUBMISSION.md` (violating the 800-word cap), missed `proposer="risk_remediation"` attribution (`remediation_orders=0` on seed 42), and conflated chaos vs. organic rejections in the UI. After user prompts, we tagged incompatible `SELL`s as `risk_remediation`, split UI rejections, and compacted docs under 800 words.
+- **Flawed AI output & fix**: The AI initially wrote an 1,859-word `SUBMISSION.md` (violating the 800-word cap), missed `proposer="risk_remediation"` attribution (`remediation_orders=0` on seed 42), and conflated chaos vs. organic rejections in the UI. After I flagged these gaps, I directed the fixes to tag incompatible `SELL`s as `risk_remediation`, split UI rejections, and compact docs under 800 words.
