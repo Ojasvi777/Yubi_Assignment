@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import sys
 from pathlib import Path
@@ -13,6 +12,8 @@ from rich.console import Console
 from rich.table import Table
 
 from portfolio.config import DEFAULT_LIMITS_PATH, load_config
+from portfolio.reporting import verify_results_dir, write_results
+from portfolio.simulator import run_simulation
 
 
 def should_start_server(serve_flag: bool | None) -> bool:
@@ -67,31 +68,42 @@ def main(argv: Sequence[str] | None = None) -> int:
     clients = args.clients if args.clients is not None else cfg.simulation.default_clients
     days = args.days if args.days is not None else cfg.simulation.default_days
 
-    args.output_dir.mkdir(parents=True, exist_ok=True)
-    stub_summary = {
-        "status": "phase1_stub",
-        "seed": seed,
-        "clients": clients,
-        "days": days,
-        "config_path": str(args.config),
-        "hard_limit_breaches": 0,
-    }
-    (args.output_dir / "summary.json").write_text(
-        json.dumps(stub_summary, indent=2),
-        encoding="utf-8",
+    out = run_simulation(
+        seed=seed,
+        n_clients=clients,
+        days=days,
+        config=cfg,
+        config_path=str(args.config),
     )
+    write_results(out, args.output_dir)
 
+    verified, verify_errors = verify_results_dir(args.output_dir)
+
+    s = out.summary
     console = Console()
-    table = Table(title="Autonomous Portfolio Management System (Phase 1 Stub)")
-    table.add_column("Parameter", style="cyan")
+    table = Table(title="Verity — Autonomous Portfolio Management Summary")
+    table.add_column("Metric", style="cyan")
     table.add_column("Value", style="green")
-    table.add_row("Seed", str(seed))
-    table.add_row("Clients", str(clients))
-    table.add_row("Trading Days", str(days))
-    table.add_row("Single-Name Hard Cap", f"{cfg.compliance.single_name_hard_cap:.0%}")
-    table.add_row("Min Cash Buffer (Hard)", f"{cfg.compliance.min_cash_buffer_hard:.0%}")
-    table.add_row("Status", "Phase 1 Skeleton Ready")
+    table.add_row("Seed / Horizon", f"Seed {s.seed} | {s.clients} clients x {s.days} days")
+    table.add_row("Hard-Limit Breaches", f"{s.hard_limit_breaches} (Target: 0)")
+    table.add_row("Audit Chain", f"{'VALID' if s.audit_chain_valid else 'INVALID'} ({s.audit_entry_count} entries)")
+    table.add_row("Audit Head Hash", s.audit_head_hash[:16] + "...")
+    table.add_row("Orders (Prop / App / Rej)", f"{s.orders_proposed} / {s.orders_approved} / {s.orders_rejected}")
+    table.add_row("Strategy vs Baseline Return", f"{s.aggregate_return_pct:.2f}% vs {s.baseline_return_pct:.2f}%")
+    table.add_row("Sharpe (Strategy / BH)", f"{s.aggregate_sharpe:.3f} vs {s.baseline_sharpe:.3f}")
+    table.add_row("Max Drawdown (Strat / BH)", f"{s.aggregate_max_drawdown_pct:.2f}% vs {s.baseline_max_drawdown_pct:.2f}%")
+    table.add_row(
+        "Gate Latency",
+        f"{s.gate_latency.decisions_per_sec:,.0f} dec/s (p50={s.gate_latency.p50_us}us, p99={s.gate_latency.p99_us}us)",
+    )
+    table.add_row("Wall Runtime", f"{s.runtime_seconds:.3f}s")
+    table.add_row("Self-Verification", "PASSED" if verified else f"FAILED: {verify_errors}")
     console.print(table)
+
+    if not verified:
+        for err in verify_errors:
+            console.print(f"[red]Verification Error:[/red] {err}")
+        return 1
 
     if should_start_server(args.serve):
         import uvicorn

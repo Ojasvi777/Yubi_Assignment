@@ -118,6 +118,29 @@ def compute_strategist_targets(
         scale = investable_budget / total_w
         raw_weights = {t: w * scale for t, w in raw_weights.items()}
 
+    # Cap total weight in the client's highest eligible risk tier so a 1-step risk downgrade
+    # can always liquidate newly unsuitable assets within a single day's turnover budget.
+    if client.risk_tolerance >= 2:
+        top_tier_cap = min(0.80 * cfg.compliance.max_daily_turnover_pct, 0.21)
+        top_tickers = [t for t in raw_weights if instruments[t].risk_rating == client.risk_tolerance]
+        top_sum = sum(raw_weights[t] for t in top_tickers)
+        if top_sum > top_tier_cap and top_sum > 0:
+            excess = top_sum - top_tier_cap
+            tier_scale = top_tier_cap / top_sum
+            for t in top_tickers:
+                raw_weights[t] *= tier_scale
+            # Reallocate excess to lower-risk eligible bonds/cash_like within their caps
+            safe_tickers = [
+                t
+                for t in raw_weights
+                if instruments[t].risk_rating < client.risk_tolerance
+                and instruments[t].asset_class in (AssetClass.BOND, AssetClass.CASH_LIKE)
+            ]
+            if safe_tickers:
+                add_each = excess / len(safe_tickers)
+                for t in safe_tickers:
+                    raw_weights[t] = min(name_target_cap, raw_weights[t] + add_each)
+
     return raw_weights
 
 
@@ -241,11 +264,19 @@ def build_trader_orders(
     # 1. Risk-driven forced de-risking / soft-limit remediation sells
     alert_tickers = {a.ticker for a in alerts if a.ticker}
     has_cash_alert = any(a.alert_type == "CASH_BUFFER_SOFT" for a in alerts)
-    has_class_alert = {a.asset_class for a in alerts if a.alert_type == "ASSET_CLASS_SOFT" and a.asset_class}
+    has_class_alert = {
+        a.asset_class for a in alerts if a.alert_type == "ASSET_CLASS_SOFT" and a.asset_class
+    }
+    has_hard_profile_alert = any(
+        a.alert_type in ("RESTRICTED_HOLDING", "UNSUITABLE_HOLDING") for a in alerts
+    )
 
     should_trade = rebalance_due or bool(alerts) or (client.cash_cents / total_cents > 0.25)
     if not should_trade:
         return []
+
+    # Reserve full daily turnover capacity for SELLs whenever unsuitable/restricted remediation is active
+    skip_buys = has_cash_alert or has_hard_profile_alert
 
     # Note: Trader does NOT short-circuit KYC_INVALID so compliance gate logs real KYC_INVALID decisions
     # when a client enters an expired-KYC window during a rebalance day.
@@ -298,7 +329,7 @@ def build_trader_orders(
                         proposed_by=agent_name,
                     )
                 )
-        elif delta_w > 0 and not has_cash_alert:
+        elif delta_w > 0 and not skip_buys:
             buy_val = delta_w * total_cents
             qty = min(int(buy_val // price), max_adv_qty)
             if qty > 0:
