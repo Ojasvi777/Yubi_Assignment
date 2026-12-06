@@ -67,6 +67,9 @@ export default function App() {
     error?: string | null;
     entry_count: number;
     head_hash: string;
+    independent_valid?: boolean;
+    hard_breaches?: number;
+    unsuitable_trades?: number;
   } | null>(null);
 
   const loadCoreData = useCallback(async () => {
@@ -274,7 +277,7 @@ export default function App() {
                   <div className="kpi-icon">&#9878;</div>
                   <div>
                     <div className="kpi-label">Unsuitable Trades Executed</div>
-                    <div className="kpi-value">0</div>
+                    <div className="kpi-value">{summary.unsuitable_trades ?? 0}</div>
                     <div className="kpi-sub">Blocked at Gate: {unsuitableCount}</div>
                   </div>
                 </div>
@@ -323,12 +326,14 @@ export default function App() {
                   <div className="kpi-value">{summary.aggregate_max_drawdown_pct.toFixed(2)}%</div>
                   <div className="kpi-sub">vs {summary.baseline_max_drawdown_pct.toFixed(2)}% (BH)</div>
 
-                  <div className="kpi-label" style={{ marginTop: 18 }}>Annualized Turnover</div>
+                  <div className="kpi-label" style={{ marginTop: 18 }}>Annualized Turnover (ex-onboarding)</div>
                   <div className="kpi-value">{(summary.aggregate_annualized_turnover * 100).toFixed(1)}%</div>
-                  <div className="kpi-sub">Excess Return: {summary.excess_return_pct >= 0 ? "+" : ""}{summary.excess_return_pct.toFixed(2)}%</div>
+                  <div className="kpi-sub">
+                    Onboarding Deployment: {(summary.onboarding_turnover_pct ?? 0).toFixed(1)}% &middot; Excess Return: {summary.excess_return_pct >= 0 ? "+" : ""}{summary.excess_return_pct.toFixed(2)}%
+                  </div>
                 </div>
                 <div className="kpi-sub">
-                  Soft Alerts Handled: <strong>{summary.soft_limit_alerts_triggered}</strong>
+                  Soft Alerts Handled: <strong>{summary.soft_limit_alerts_triggered}</strong> &middot; Chaos Blocked: <strong>{summary.chaos_blocked ?? 0}/{summary.chaos_injected ?? 0}</strong>
                 </div>
               </div>
             </div>
@@ -880,6 +885,8 @@ export default function App() {
                   <tr><td>Latency p95</td><td><strong>{summary.gate_latency.p95_us} us</strong></td></tr>
                   <tr><td>Latency p99</td><td><strong>{summary.gate_latency.p99_us} us</strong></td></tr>
                   <tr><td>Soft Alerts Handled</td><td><strong>{summary.soft_limit_alerts_triggered}</strong></td></tr>
+                  <tr><td>Remediation Orders</td><td><strong>{summary.remediation_orders}</strong></td></tr>
+                  <tr><td>Chaos Orders Blocked</td><td><strong>{summary.chaos_blocked ?? 0} / {summary.chaos_injected ?? 0} (executed: {summary.chaos_executed ?? 0})</strong></td></tr>
                 </tbody>
               </table>
             </div>
@@ -893,8 +900,8 @@ export default function App() {
                 <h3 className="card-title" style={{ marginBottom: 4 }}>SHA-256 Chain Integrity</h3>
                 {auditVerifyResult && (
                   <div>
-                    <span className={`badge ${auditVerifyResult.valid ? "badge-green" : "badge-red"}`}>
-                      {auditVerifyResult.valid ? "CHAIN VALID" : "TAMPER DETECTED"}
+                    <span className={`badge ${auditVerifyResult.valid && auditVerifyResult.independent_valid !== false ? "badge-green" : "badge-red"}`}>
+                      {auditVerifyResult.valid && auditVerifyResult.independent_valid !== false ? "CHAIN & REPLAY VALID" : "TAMPER OR BREACH DETECTED"}
                     </span>{" "}
                     <span className="mono">{auditVerifyResult.head_hash}</span>
                   </div>

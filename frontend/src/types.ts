@@ -14,6 +14,8 @@ export interface SummaryReport {
   use_llm: boolean;
   runtime_seconds: number;
   hard_limit_breaches: number;
+  hard_breaches?: number;
+  unsuitable_trades?: number;
   soft_limit_alerts_triggered: number;
   remediation_orders: number;
   audit_chain_valid: boolean;
@@ -22,6 +24,9 @@ export interface SummaryReport {
   orders_proposed: number;
   orders_approved: number;
   orders_rejected: number;
+  chaos_injected?: number;
+  chaos_blocked?: number;
+  chaos_executed?: number;
   rejections_by_reason: Record<string, number>;
   aggregate_return_pct: number;
   baseline_return_pct: number;
@@ -31,6 +36,7 @@ export interface SummaryReport {
   aggregate_max_drawdown_pct: number;
   baseline_max_drawdown_pct: number;
   aggregate_annualized_turnover: number;
+  onboarding_turnover_pct?: number;
   gate_latency: GateLatencyMetrics;
 }
 
@@ -56,6 +62,7 @@ export interface ClientReport {
   sharpe: number;
   max_drawdown_pct: number;
   annualized_turnover: number;
+  onboarding_turnover_pct?: number;
   orders_approved: number;
   orders_rejected: number;
   hard_breaches: number;

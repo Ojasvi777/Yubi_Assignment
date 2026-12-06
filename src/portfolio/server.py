@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from portfolio.audit import AuditLog
+from portfolio.config import load_config
+from portfolio.verify import independent_audit_file
 
 
 def _read_json(path: Path, label: str) -> Any:
@@ -157,12 +159,23 @@ def create_app(
             raise HTTPException(status_code=404, detail="audit.jsonl not found")
         entries = AuditLog.from_jsonl(audit_path)
         valid, err = AuditLog().verify_chain(entries)
+        cfg_file = res_path / "config.json"
+        cfg = load_config(cfg_file) if cfg_file.exists() else load_config()
+        ind = independent_audit_file(audit_path, cfg)
         head = entries[-1].entry_hash if entries else ""
         return {
-            "valid": valid,
-            "error": err,
+            "valid": valid and ind.chain_valid,
+            "error": err or ind.chain_error,
             "entry_count": len(entries),
             "head_hash": head,
+            "independent_valid": ind.chain_valid
+            and ind.hard_breaches == 0
+            and ind.unsuitable_trades == 0
+            and ind.unapproved_executions == 0
+            and ind.negative_states == 0
+            and ind.duplicate_executions == 0,
+            "hard_breaches": ind.hard_breaches,
+            "unsuitable_trades": ind.unsuitable_trades,
         }
 
     @app.get("/api/config")

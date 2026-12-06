@@ -80,6 +80,8 @@ def _render_markdown_report(out: SimulationOutput) -> str:
         "",
         "## Compliance & Audit Invariants",
         f"- **Hard-Limit Breaches (Daily Close)**: `{s.hard_limit_breaches}` (target = 0)",
+        f"- **Independent Replay Breaches / Unsuitable**: `{s.hard_breaches}` / `{s.unsuitable_trades}`",
+        f"- **Chaos Adversarial Orders**: `{s.chaos_blocked} / {s.chaos_injected}` blocked (`{s.chaos_executed}` executed)",
         f"- **Soft-Limit Alerts Handled**: `{s.soft_limit_alerts_triggered}`",
         f"- **Mandatory Remediation Orders**: `{s.remediation_orders}`",
         f"- **Audit Chain Valid**: `{s.audit_chain_valid}` (`{s.audit_entry_count}` entries)",
@@ -173,6 +175,9 @@ def _render_html_report(out: SimulationOutput) -> str:
     <div class="card">
       <h3 style="margin-top:0;">Audit &amp; Gate Telemetry</h3>
       <p><strong>Audit Chain Valid:</strong> {s.audit_chain_valid} ({s.audit_entry_count} entries)</p>
+      <p><strong>Independent Replay:</strong> {s.hard_breaches} hard breaches &middot; {s.unsuitable_trades} unsuitable trades</p>
+      <p><strong>Chaos Gate Blocked:</strong> {s.chaos_blocked} / {s.chaos_injected} (executed: {s.chaos_executed})</p>
+      <p><strong>Onboarding Deployment:</strong> {s.onboarding_turnover_pct:.2f}% (ex-onboarding turnover: {s.aggregate_annualized_turnover:.2%})</p>
       <p style="word-break:break-all;font-size:12px;"><strong>Head Hash:</strong> <code>{s.audit_head_hash}</code></p>
       <p><strong>Gate Throughput:</strong> {s.gate_latency.decisions_per_sec:,.1f} decisions/s (p50={s.gate_latency.p50_us}us, p95={s.gate_latency.p95_us}us, p99={s.gate_latency.p99_us}us)</p>
       <p><strong>Runtime:</strong> {s.runtime_seconds:.3f}s</p>

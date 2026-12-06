@@ -213,7 +213,10 @@ def test_verity_api_endpoints(tmp_path: Path) -> None:
     assert chaos_dec.status_code == 200
     assert all(item["proposer"] == "chaos" for item in chaos_dec.json()["items"])
     assert client.get("/api/audit?page=1&page_size=5").status_code == 200
-    assert client.get("/api/audit/verify").json()["valid"] is True
+    verify_payload = client.get("/api/audit/verify").json()
+    assert verify_payload["valid"] is True
+    assert verify_payload["independent_valid"] is True
+    assert verify_payload["hard_breaches"] == 0
     assert "compliance" in client.get("/api/config").json()
 
 

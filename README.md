@@ -52,6 +52,11 @@ flowchart LR
 make run
 ```
 
+Works on both Linux/macOS and Windows (`GNU Make 4.4+` + Docker). Additional Make targets:
+- `make run-headless`: builds the `runtime` image and runs the full simulation with `--network none` (`SERVE=0`), writing all verified artifacts to `results/`.
+- `make serve`: builds the `runtime` image, runs the simulation, and starts the Verity dashboard on `http://localhost:8000`.
+- `make test`: builds the `test` image and runs all 35 `pytest` + `hypothesis` tests with `--network none`.
+
 What `make run` executes:
 1. Builds the multi-stage Docker image (`node:24.18.0-slim` frontend build → `python:3.12.6-slim` runtime).
 2. Runs the full headless 50-client × 504-day simulation with zero network calls and no API keys.
