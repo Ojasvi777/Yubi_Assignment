@@ -1,0 +1,55 @@
+simulation:
+  default_seed: 42
+  default_clients: 50
+  default_days: 504
+  trading_days_per_year: 252
+  base_currency: "USD"
+
+compliance:
+  single_name_hard_cap: 0.20
+  single_name_soft_cap: 0.17
+  min_cash_buffer_hard: 0.05
+  min_cash_buffer_soft: 0.07
+  max_order_adv_pct: 0.05
+  max_daily_turnover_pct: 0.25
+  asset_class_soft_ratio: 0.85
+  restricted_tickers: []
+  # Asset-class hard exposure caps keyed by client risk_tolerance (1..5).
+  asset_class_hard_caps:
+    "1":
+      equity: 0.20
+      bond: 0.70
+      commodity: 0.05
+      cash_like: 0.95
+    "2":
+      equity: 0.35
+      bond: 0.65
+      commodity: 0.10
+      cash_like: 0.95
+    "3":
+      equity: 0.55
+      bond: 0.55
+      commodity: 0.15
+      cash_like: 0.95
+    "4":
+      equity: 0.75
+      bond: 0.45
+      commodity: 0.20
+      cash_like: 0.95
+    "5":
+      equity: 0.90
+      bond: 0.40
+      commodity: 0.25
+      cash_like: 0.95
+
+market:
+  n_instruments: 20
+  crash_start_day: 210
+  crash_duration_days: 35
+  crash_drift_shock: -0.008
+  crash_vol_multiplier: 2.5
+
+agents:
+  rebalance_drift_threshold: 0.02
+  risk_var_confidence: 0.95
+  risk_vol_lookback: 20

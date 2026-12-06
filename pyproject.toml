@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools==75.6.0", "wheel==0.45.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yubi-autonomous-portfolio"
+version = "0.1.0"
+description = "Autonomous Portfolio Management System with Deterministic Compliance Gate"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.115.6",
+    "httpx==0.28.1",
+    "langgraph==0.2.60",
+    "numpy==2.2.1",
+    "pydantic==2.10.4",
+    "pyyaml==6.0.2",
+    "rich==13.9.4",
+    "uvicorn==0.34.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "hypothesis==6.122.3",
+    "pytest==8.3.4",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"
