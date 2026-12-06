@@ -31,6 +31,8 @@ def test_should_start_server_respects_ci_and_serve(monkeypatch) -> None:
     monkeypatch.delenv("CI", raising=False)
     monkeypatch.setenv("SERVE", "0")
     assert should_start_server(True) is False
+    monkeypatch.setenv("SERVE", "1")
+    assert should_start_server(None) is True
 
 
 def test_fastapi_health_and_summary(tmp_path: Path) -> None:

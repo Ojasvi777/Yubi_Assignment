@@ -20,11 +20,14 @@ def should_start_server(serve_flag: bool | None) -> bool:
     """Determine whether to start the FastAPI dashboard after simulation."""
     if serve_flag is False:
         return False
-    if os.environ.get("SERVE", "").strip() == "0":
+    serve_env = os.environ.get("SERVE", "").strip().lower()
+    if serve_env in {"0", "false", "no"}:
         return False
     if os.environ.get("CI", "").strip().lower() in {"1", "true", "yes"}:
         return False
     if serve_flag is True:
+        return True
+    if serve_env in {"1", "true", "yes"}:
         return True
     return sys.stdin.isatty() and sys.stdout.isatty()
 

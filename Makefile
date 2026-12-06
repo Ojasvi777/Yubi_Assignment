@@ -15,7 +15,7 @@ run-headless: build
 	powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '$(RESULTS_DIR)' | Out-Null; docker run --rm --network none -e SERVE=0 -e CI=true -v '$(RESULTS_DIR):/app/results' $(IMAGE_NAME); exit $$LASTEXITCODE"
 
 serve: build
-	powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '$(RESULTS_DIR)' | Out-Null; docker run --rm -it -p 8000:8000 -e SERVE=1 -v '$(RESULTS_DIR):/app/results' $(IMAGE_NAME); exit $$LASTEXITCODE"
+	powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path '$(RESULTS_DIR)' | Out-Null; docker run --rm --init -p 8000:8000 -e SERVE=1 -v '$(RESULTS_DIR):/app/results' $(IMAGE_NAME); exit $$LASTEXITCODE"
 
 clean:
 	powershell -NoProfile -Command "Remove-Item -Recurse -Force -ErrorAction SilentlyContinue results, .pytest_cache, .hypothesis, frontend/dist"
@@ -34,7 +34,7 @@ run-headless: build
 
 serve: build
 	@mkdir -p "$(RESULTS_DIR)"
-	docker run --rm -it -p 8000:8000 -e SERVE=1 -v "$(RESULTS_DIR):/app/results" $(IMAGE_NAME)
+	docker run --rm --init -p 8000:8000 -e SERVE=1 -v "$(RESULTS_DIR):/app/results" $(IMAGE_NAME)
 
 clean:
 	rm -rf results .pytest_cache .hypothesis frontend/dist

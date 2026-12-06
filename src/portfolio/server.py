@@ -194,9 +194,12 @@ def create_app(
 
         @app.get("/{full_path:path}")
         def serve_spa(full_path: str) -> FileResponse:
-            target = resolved_static / full_path
-            if full_path and target.exists() and target.is_file():
+            if full_path == "api" or full_path.startswith("api/"):
+                raise HTTPException(status_code=404, detail="API endpoint not found")
+            static_root = resolved_static.resolve()
+            target = (static_root / full_path).resolve()
+            if full_path and target.is_relative_to(static_root) and target.exists() and target.is_file():
                 return FileResponse(target)
-            return FileResponse(resolved_static / "index.html")
+            return FileResponse(static_root / "index.html")
 
     return app

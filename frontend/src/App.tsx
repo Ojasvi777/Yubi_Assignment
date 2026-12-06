@@ -208,7 +208,7 @@ export default function App() {
                 className={`nav-item ${nav === key ? "active" : ""}`}
                 onClick={() => {
                   setNav(key);
-                  if (key !== "clients") setSelectedClientId(null);
+                  setSelectedClientId(null);
                 }}
               >
                 {label}
@@ -659,13 +659,14 @@ export default function App() {
               <div className="card">
                 <table>
                   <thead>
-                    <tr><th>Day</th><th>Agent</th><th>Ticker</th><th>Side</th><th>Qty</th><th>Status</th><th>Reason</th></tr>
+                    <tr><th>Day</th><th>Agent</th><th>Proposer</th><th>Ticker</th><th>Side</th><th>Qty</th><th>Status</th><th>Reason</th></tr>
                   </thead>
                   <tbody>
-                    {clientDetail.decisions.slice(0, 80).map((d) => (
+                    {clientDetail.decisions.slice(-80).reverse().map((d) => (
                       <tr key={d.order_id}>
                         <td>{d.day}</td>
                         <td>{d.proposed_by}</td>
+                        <td><span className={`badge ${d.proposer === "chaos" ? "badge-red" : d.proposer === "onboarding" ? "badge-amber" : "badge-green"}`}>{d.proposer}</span></td>
                         <td><strong>{d.ticker}</strong></td>
                         <td>{d.side}</td>
                         <td>{d.qty}</td>
